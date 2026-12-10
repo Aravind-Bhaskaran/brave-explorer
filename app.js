@@ -25,7 +25,7 @@ function numOpts(ans, cands, n = 4) {
 
 /* =================== storage =================== */
 const LS = 'braveExplorer.v1';
-let S = { stars: 0, brave: 0, levels: {}, mission: {}, sessions: [], sound: true, name: '' };
+let S = { stars: 0, brave: 0, levels: {}, mission: {}, sessions: [], sound: true, name: '', replies: {}, seenReplies: [] };
 try { const raw = localStorage.getItem(LS); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 let db = null;
 function saveLocal() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }
@@ -49,8 +49,9 @@ async function connectDB() {
     const seen = new Set(S.sessions.map(s => s.id));
     snap.docs.forEach(d => { const v = d.data(); if (!seen.has(v.id)) S.sessions.push(Object.assign({}, v)); });
     S.sessions.sort((a, b) => a.t - b.t);
+    await loadReplies();
     saveLocal(); refreshPills();
-    if (location.hash === '#grownups' && gateOpen) render();
+    if ((location.hash === '#grownups' && gateOpen) || location.hash === '#wonder') render();
   } catch (e) { /* keep local only */ }
 }
 function kidName() { return (S.name || CFG.name || '').trim(); }
@@ -783,42 +784,112 @@ let pendingWonder = '';
 let SAMPLE = null, DICT = null;
 CL.use('sample').then(s => { SAMPLE = s; }).catch(() => {});
 CL.use('dictation').then(d => { DICT = d; }).catch(() => {});
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const LIB = window.HOOT_LIBRARY || [];
+/* tidy a spoken (or typed) question: fillers out, capital letter, I, question mark */
+function tidyQuestion(t) {
+  let q = String(t || '').replace(/\s+/g, ' ').trim();
+  q = q.replace(/\b(um+|uh+|er+m*|hmm+|like,)\s*/gi, '');
+  q = q.replace(/\b(\w+)( \1\b)+/gi, '$1');
+  q = q.replace(/\bi\b/g, 'I').replace(/\bi'm\b/gi, "I'm").replace(/\bdont\b/gi, "don't").replace(/\bcant\b/gi, "can't").replace(/\bwhats\b/gi, "what's").replace(/\bwont\b/gi, "won't");
+  q = q.replace(/^(and|so|okay|ok)\s+/i, '');
+  if (!q) return '';
+  q = q.charAt(0).toUpperCase() + q.slice(1);
+  q = q.replace(/[.!,]+$/, '');
+  const asks = /^(why|how|what|where|who|when|which|is|are|do|does|did|can|could|would|will|should)\b/i.test(q);
+  if (asks && !q.endsWith('?')) q += '?';
+  return q;
+}
+function libraryMatch(q) {
+  const t = ' ' + q.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  let best = null, bestScore = 0;
+  const GENERIC = ['how many', 'why', 'old', 'long ago', 'biggest', 'night', 'day', 'light', 'see', 'hear', 'eat', 'food', 'fall', 'grow', 'need', 'change', 'shape', 'colour', 'smell', 'water', 'call', 'voice', 'think', 'learn', 'nothing', 'times', 'hot', 'white', 'round', 'number', 'animal', 'legs'];
+  for (const e of LIB) { let sc = 0, strong = false; for (const k of e[0]) { const hit = t.includes(' ' + k + ' ') || (k.length >= 4 && t.includes(' ' + k)); if (!hit) continue; if (GENERIC.includes(k)) sc += 1; else { sc += 2; strong = true; } } if (sc > bestScore && (strong || sc >= 2)) { bestScore = sc; best = e; } }
+  return bestScore >= 2 ? best : null;
+}
+function replyFor(id) { return (S.replies || {})[id]; }
+async function loadReplies() {
+  if (!db) return;
+  try { const snap = await db.collection('replies').get(); S.replies = S.replies || {}; snap.docs.forEach(d => { const v = d.data(); if (v && v.answer) S.replies[d.id] = v.answer; }); saveLocal(); } catch (e) {}
+}
 function viewWonder() {
-  const mine = S.sessions.filter(s => s.kind === 'wonder').slice(-6).reverse();
+  const all = S.sessions.filter(s => s.kind === 'wonder');
+  const mine = all.slice(-6).reverse();
+  const newReplies = all.filter(s => replyFor(s.id) && !(S.seenReplies || []).includes(s.id));
+  const canSpeak = !!(DICT || SR);
+  const sample = shuffle(LIB).slice(0, 6);
   main.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
-    <div class="card"><div class="owl">${owl(84)}<div><h1>Wonder Tree</h1><p class="muted">Brave explorers ask questions! Ask Professor Hoot anything about the world.</p></div></div>
+    <div class="card"><div class="owl">${owl(84)}<div><h1>Wonder Tree</h1><p class="muted">Brave explorers ask questions! Type or say your question for Professor Hoot.</p></div></div>
+      ${newReplies.length ? `<div class="answer" style="background:var(--sun);color:#173a40;margin-top:12px"><b>Professor Hoot replied!</b>${newReplies.map(r => `<p style="margin:8px 0 0"><b>You asked:</b> ${esc(r.text)}<br>${esc(replyFor(r.id))}</p>`).join('')}<button class="btn" id="gotIt" style="margin-top:10px">Thank you, Professor Hoot!</button></div>` : ''}
       <p style="margin:14px 0 6px"><b>Start your question with:</b></p>
       <div class="starters">${['Why', 'How', 'What if', 'What', 'Where', 'Who', 'When'].map(w => `<button data-s="${w}">${w}…</button>`).join('')}</div>
       <textarea id="wq" rows="3" style="margin-top:12px" placeholder="Why do leaves fall off trees?">${esc(pendingWonder)}</textarea>
-      <div class="row" style="margin-top:10px"><button class="btn coral" id="ask">Ask Professor Hoot</button>${DICT ? '<button class="btn ghost" id="mic">Say it</button>' : ''}</div>
+      <p id="tidyNote" class="small muted" style="min-height:20px;margin:6px 0 0"></p>
+      <div class="row" style="margin-top:6px"><button class="btn coral" id="ask">Ask Professor Hoot</button>${canSpeak ? '<button class="btn sun" id="mic">🎤 Say it</button>' : ''}<button class="btn ghost" id="fix">Fix my question</button></div>
       <div id="ans"></div>
     </div>
-    <div class="card"><h3>Question power</h3><p class="muted small">Good thinkers ask "why" and "how" questions. Each question earns 2 brave points.</p>
-      <p class="big" style="font-size:40px;color:var(--coral)">${S.sessions.filter(s => s.kind === 'wonder').length} questions asked</p>
-      <h3 style="margin-top:12px">Your recent questions</h3>${mine.length ? `<ul>${mine.map(m => `<li>${esc(m.text)}</li>`).join('')}</ul>` : '<p class="muted">No questions yet. Be brave and ask the first one!</p>'}
+    <div style="display:grid;gap:16px;align-content:start">
+      <div class="card"><h3>Question power</h3><p class="muted small">Good thinkers ask "why" and "how" questions. Each question earns 2 brave points.</p>
+        <p class="big" style="font-size:40px;color:var(--coral)">${all.length} questions asked</p>
+        <h3 style="margin-top:12px">Your recent questions</h3>${mine.length ? `<ul>${mine.map(m => `<li>${esc(m.text)} ${replyFor(m.id) || m.answered ? '<span class="chip">answered</span>' : '<span class="chip next">waiting for Professor Hoot</span>'}</li>`).join('')}</ul>` : '<p class="muted">No questions yet. Be brave and ask the first one!</p>'}
+      </div>
+      <div class="card"><h3>Questions other explorers asked</h3><p class="muted small">Tap a question to see Professor Hoot's answer.</p><div style="display:grid;gap:8px;margin-top:8px">${sample.map((e, i) => `<details class="wonderq" style="cursor:pointer"><summary>${esc(e[1])}</summary><p style="font-weight:500;margin:8px 0 4px">${esc(e[2])}</p><p style="margin:0"><b>Your turn:</b> ${esc(e[3])}</p></details>`).join('')}</div></div>
     </div></div>`;
   pendingWonder = '';
-  main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const t = $('#wq'); t.value = b.dataset.s + ' ' + t.value.replace(/^(Why|How|What if|What|Where|Who|When)\s*/i, ''); t.focus(); });
-  if ($('#mic')) { let on = false; $('#mic').onclick = () => { const b = $('#mic'); if (on) { DICT.stop().catch(() => {}); return; } DICT.onFinal(({ text }) => { $('#wq').value = ($('#wq').value + ' ' + text).trim(); }); DICT.onState(({ state }) => { on = state === 'listening'; b.textContent = on ? 'Stop' : 'Say it'; }); DICT.start().catch(() => { b.remove(); }); }; }
+  if ($('#gotIt')) $('#gotIt').onclick = () => { S.seenReplies = (S.seenReplies || []).concat(newReplies.map(r => r.id)); saveLocal(); addBrave(1); render(); };
+  const box = $('#wq'), note = $('#tidyNote');
+  main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { box.value = b.dataset.s + ' ' + box.value.replace(/^(Why|How|What if|What|Where|Who|When)\s*/i, ''); box.focus(); });
+  $('#fix').onclick = () => { const before = box.value; box.value = tidyQuestion(before); note.textContent = box.value !== before.trim() ? 'I tidied your question: capital letter, spaces and question mark.' : 'Your question already looks great!'; };
+  /* voice: Claude dictation in the Claude app, the browser's own speech recognition on a tablet */
+  if ($('#mic')) {
+    let on = false, rec = null, heard = '';
+    const done = () => { on = false; const b = $('#mic'); if (b) b.textContent = '🎤 Say it'; if (heard.trim()) { box.value = tidyQuestion(heard); note.innerHTML = '<b>I typed what you said and tidied it.</b> Check it is right, then tap Ask Professor Hoot.'; sfx.good(); } heard = ''; };
+    $('#mic').onclick = () => {
+      const b = $('#mic');
+      if (on) { if (DICT) DICT.stop().catch(() => {}); if (rec) rec.stop(); return; }
+      heard = ''; box.value = ''; note.textContent = 'Listening… say your question.';
+      if (DICT) {
+        DICT.onPartial(({ text }) => { box.value = (heard + ' ' + text).trim(); });
+        DICT.onFinal(({ text }) => { heard = (heard + ' ' + text).trim(); box.value = heard; });
+        DICT.onState(({ state }) => { if (state === 'listening') { on = true; b.textContent = '⏹ Stop'; } else if (on) done(); });
+        DICT.start().catch(() => { note.textContent = 'The microphone is not available. You can type instead!'; b.remove(); });
+      } else if (SR) {
+        try {
+          rec = new SR(); rec.lang = 'en-GB'; rec.interimResults = true; rec.continuous = false;
+          rec.onresult = e => { let fin = '', tmp = ''; for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else tmp += r[0].transcript; } heard = fin || heard; box.value = (fin || tmp).trim(); if (!fin && tmp) heard = tmp; };
+          rec.onerror = () => { note.textContent = 'I could not hear that. Try again, or type your question.'; };
+          rec.onend = done; rec.start(); on = true; b.textContent = '⏹ Stop';
+        } catch (e) { note.textContent = 'The microphone is not available here. You can type instead!'; }
+      }
+    };
+  }
   $('#ask').onclick = async () => {
-    const q = $('#wq').value.trim(); const box = $('#ans');
-    if (q.length < 4) { box.innerHTML = '<p class="muted">Type your question first!</p>'; return; }
-    await logSession({ kind: 'wonder', text: q.slice(0, 300) }); markMission('wonder'); addBrave(2); saveState();
-    if (!SAMPLE) { box.innerHTML = `<div class="answer"><b>What a brave question!</b> Professor Hoot is resting right now. Ask a grown-up to explore it with you, or look it up together in a book.</div>`; return; }
-    box.innerHTML = `<div class="answer"><b>Professor Hoot is thinking…</b></div>`;
-    try {
-      const prompt = `You are Professor Hoot, a kind, funny owl teacher. ${kidName() || 'The child'} is 7, in Year 2 (Cambridge Primary Stage 2) at an international school. He is learning to ask questions bravely and to think for himself.
-His question: """${q}"""
-Reply ONLY with JSON: {"praise": "one short sentence praising the question", "answer": "2 to 4 short sentences a 7-year-old understands, with one fun fact", "yourTurn": "one short why/how/what-if question that makes him think about the answer"}.
-Rules: simple words, warm tone, true facts. If the question is scary, unsafe, about private things or not for children, give a gentle answer that tells him to talk to a grown-up he trusts.`;
-      const r = await SAMPLE(prompt, { modelTier: 'quick', cache: false });
-      let j; try { j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)); } catch (e) { j = { praise: 'Great question!', answer: r.text, yourTurn: '' }; }
-      box.innerHTML = `<div class="answer"><p><b>${esc(j.praise || '')}</b></p><p style="font-size:19px">${esc(j.answer || '')}</p>${j.yourTurn ? `<p style="background:var(--sun);color:#173a40;border-radius:12px;padding:10px"><b>Your turn to think:</b> ${esc(j.yourTurn)}</p><textarea id="mythink" rows="2" placeholder="I think… because…"></textarea><button class="btn" id="thinkBtn" style="margin-top:8px">Save my thinking</button>` : ''}<div class="row" style="margin-top:10px"><button class="btn ghost" id="hearA">Hear it</button></div></div>`;
+    const q = tidyQuestion(box.value); const out = $('#ans');
+    if (q.length < 4) { out.innerHTML = '<p class="muted">Type or say your question first!</p>'; return; }
+    box.value = q;
+    const rec = { kind: 'wonder', text: q.slice(0, 300), answered: false };
+    markMission('wonder'); addBrave(2);
+    const showAnswer = (j, source) => {
+      out.innerHTML = `<div class="answer">${j.fixed && j.fixed !== q ? `<p class="small"><b>How to write it:</b> ${esc(j.fixed)}</p>` : ''}<p><b>${esc(j.praise || 'What a brave question!')}</b></p><p style="font-size:19px">${esc(j.answer || '')}</p>${j.yourTurn ? `<p style="background:var(--sun);color:#173a40;border-radius:12px;padding:10px"><b>Your turn to think:</b> ${esc(j.yourTurn)}</p><textarea id="mythink" rows="2" placeholder="I think… because…"></textarea><button class="btn" id="thinkBtn" style="margin-top:8px">Save my thinking</button>` : ''}<div class="row" style="margin-top:10px"><button class="btn ghost" id="hearA">Hear it</button>${source === 'library' ? '<span class="small muted">From Professor Hoot\'s answer book</span>' : ''}</div></div>`;
       $('#hearA').onclick = () => say(`${j.answer} ${j.yourTurn ? 'Your turn to think: ' + j.yourTurn : ''}`);
       if ($('#thinkBtn')) $('#thinkBtn').onclick = async () => { const t = $('#mythink').value.trim(); if (!t) return; await logSession({ kind: 'thinking', text: (j.yourTurn + ' → ' + t).slice(0, 400) }); addBrave(2); saveState(); sfx.fanfare(); $('#thinkBtn').replaceWith(Object.assign(document.createElement('p'), { innerHTML: '<b style="color:var(--leaf)">Brilliant thinking! +2 brave points.</b>' })); };
-    } catch (e) {
-      box.innerHTML = `<div class="answer"><b>What a brave question!</b> Professor Hoot could not answer just now${e && e.code === 'rate_limited' ? ' (too many questions at once – try again in a minute)' : ''}. Your question is saved for a grown-up to explore with you.</div>`;
+    };
+    if (SAMPLE) {
+      out.innerHTML = `<div class="answer"><b>Professor Hoot is thinking…</b></div>`;
+      try {
+        const prompt = `You are Professor Hoot, a kind, funny owl teacher. ${kidName() || 'The child'} is 7, in Year 2 (Cambridge Primary Stage 2) at an international school. He is learning to ask questions bravely and to think for himself. The question may have come from speech-to-text, so it can have small mistakes.
+His question: """${q}"""
+Reply ONLY with JSON: {"fixed": "his question rewritten with correct spelling, grammar and punctuation, keeping his words and meaning", "praise": "one short sentence praising the question", "answer": "2 to 4 short sentences a 7-year-old understands, with one fun fact", "yourTurn": "one short why/how/what-if question that makes him think about the answer"}.
+Rules: simple words, warm tone, true facts. If the question is scary, unsafe, about private things or not for children, give a gentle answer that tells him to talk to a grown-up he trusts.`;
+        const r = await SAMPLE(prompt, { modelTier: 'quick', cache: false });
+        let j; try { j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1)); } catch (e) { j = { praise: 'Great question!', answer: r.text, yourTurn: '' }; }
+        rec.answered = true; rec.text = (j.fixed || q).slice(0, 300); await logSession(rec); saveState(); showAnswer(j, 'claude'); return;
+      } catch (e) { /* fall through to the answer book */ }
     }
+    const m = libraryMatch(q);
+    if (m) { rec.answered = true; await logSession(rec); saveState(); showAnswer({ praise: 'What a brave question!', answer: m[2], yourTurn: m[3] }, 'library'); return; }
+    await logSession(rec); saveState(); sfx.good();
+    out.innerHTML = `<div class="answer"><p><b>What a brave question!</b> Professor Hoot needs to look this one up in his big book. Your question is saved, and he will reply soon. Look for "Professor Hoot replied!" here.</p><p class="small muted">Grown-ups: you'll find it on the Grown-ups page under "Questions waiting for Professor Hoot".</p></div>`;
   };
 }
 
@@ -862,6 +933,7 @@ function viewGrown() {
   <section class="card" style="margin-top:16px"><h2>Year 2 handbook: every Cambridge Stage 2 objective</h2><p class="muted small">From the Cambridge Year 2 objectives document you shared (English, maths, science), plus the Cambridge Primary Computing strands for ICT. Open a subject to see every objective and jump to the matching practice unit.</p>${handbookHTML()}</section>
   <section class="card" style="margin-top:16px"><h2>Taught so far in class</h2><p class="muted small">Dates come from class posts on Seesaw. Humanities isn't in the Cambridge core document, so those rows follow the class topics.</p>
     <div class="scroll"><table class="stack"><thead><tr><th>Subject</th><th>Code</th><th>Objective</th><th>In class</th><th>His practice</th></tr></thead><tbody>${syl}</tbody></table></div></section>
+  <section class="card" style="margin-top:16px"><h2>Questions waiting for Professor Hoot</h2>${waitingHTML()}</section>
   <section class="card" style="margin-top:16px"><h2>Questions and thinking he saved</h2>${qList.length ? `<ul>${qList.map(q => `<li><span class="small muted">${new Date(q.t).toLocaleDateString()} · ${q.kind === 'myquestion' ? 'Question for you' : q.kind === 'thinking' ? 'His thinking' : 'Asked Professor Hoot'}:</span> ${esc(q.text)}${q.answer ? ` <span class="muted">(his answer: ${esc(q.answer)})</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Nothing yet.</p>'}</section>
   <section class="card" style="margin-top:16px"><h2>12-week plan to the next report</h2>
     <ol>
@@ -872,9 +944,29 @@ function viewGrown() {
     <p class="muted small">Talking points for ${esc(CFG.teacher || 'the teacher')}: ask which strategies they want practised at home, whether any screening will be repeated, and whether questions are being asked more often in class.</p>
   </section>
   <section class="card" style="margin-top:16px"><h2>Reset</h2><p class="muted small">Clears progress saved on this device only.</p><button class="btn ghost" id="resetLocal">Clear this device</button> <span id="rmsg" class="small"></span></section>`;
+  bindWaiting();
   drawMem();
   const ro = new ResizeObserver(drawMem); ro.observe($('#memfig')); stopAll = () => ro.disconnect();
   let armed = false; $('#resetLocal').onclick = () => { if (!armed) { armed = true; $('#rmsg').textContent = 'Click again to confirm.'; return; } S = { stars: 0, brave: 0, levels: {}, mission: {}, sessions: [], sound: S.sound }; saveLocal(); refreshPills(); $('#rmsg').textContent = 'Cleared on this device.'; };
+}
+
+function waitingList() { return S.sessions.filter(s => s.kind === 'wonder' && !s.answered && !replyFor(s.id)); }
+function waitingHTML() {
+  const w = waitingList();
+  if (!w.length) return '<p class="muted">No questions waiting. Every question he asked has an answer.</p>';
+  return `<p class="muted small">Professor Hoot couldn't answer these yet. Type a reply as Professor Hoot and he'll see it at the Wonder Tree, or copy them all and paste them to Claude in a chat for answers.${db ? ' Questions here are also answered automatically by the nightly update.' : ''}</p>
+    <div class="row" style="margin:8px 0"><button class="btn sun" id="copyQs">Copy all questions</button><span id="copyMsg" class="small"></span></div>
+    ${w.map(q => `<div style="border-top:1px dashed var(--line);padding:10px 0"><p style="margin:0 0 6px"><span class="small muted">${new Date(q.t).toLocaleDateString()}</span> · <b>${esc(q.text)}</b></p><textarea rows="2" data-reply="${esc(q.id)}" placeholder="Professor Hoot's answer (2–3 short sentences, then a question back)"></textarea><button class="btn" data-send="${esc(q.id)}" style="margin-top:6px">Send reply</button></div>`).join('')}`;
+}
+function bindWaiting() {
+  const c = $('#copyQs');
+  if (c) c.onclick = () => { const txt = 'My son (Year 2, age 7) asked these questions. Please answer each in 2-3 simple sentences with a fun fact, then ask him one question back:\n' + waitingList().map((q, i) => `${i + 1}. ${q.text}`).join('\n'); navigator.clipboard.writeText(txt).then(() => { $('#copyMsg').textContent = 'Copied! Paste it into a chat with Claude.'; }).catch(() => { $('#copyMsg').textContent = 'Could not copy. Select the questions and copy them by hand.'; }); };
+  main.querySelectorAll('[data-send]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.send, ta = main.querySelector(`[data-reply="${CSS.escape(id)}"]`), a = ta.value.trim(); if (!a) return;
+    S.replies = S.replies || {}; S.replies[id] = a.slice(0, 800); saveLocal();
+    if (db) { try { await db.collection('replies').doc(id).set({ answer: a.slice(0, 800), t: Date.now(), by: 'grown-up' }); } catch (e) {} }
+    b.replaceWith(Object.assign(document.createElement('p'), { innerHTML: '<b style="color:var(--leaf)">Sent! He will see it at the Wonder Tree.</b>' })); ta.disabled = true;
+  });
 }
 function drawMem() {
   const fig = $('#memfig'); if (!fig) return; const svg = fig.querySelector('svg'); const W = fig.clientWidth, H = fig.clientHeight;
