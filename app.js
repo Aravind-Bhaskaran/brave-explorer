@@ -598,6 +598,13 @@ function paneLevels(pane, subj, u) {
 
 /* =================== QUIZ RUNNER =================== */
 function runQuiz(pane, subj, u, level, opts = {}) {
+  if (subj === 'maths' && !opts._paperOk) {
+    const msg = 'Get your notebook and pencil. Work out every answer on paper. Remember, I\'m watching you!';
+    pane.innerHTML = `<div class="qwrap card" style="text-align:center"><div style="font-size:64px;line-height:1" aria-hidden="true">✏️📒</div><h2 style="margin-top:8px">Notebook and pencil time!</h2><p style="font-size:20px">${esc(msg)}</p><p class="muted">Write down your working for every question, then tap the answer.</p><button class="btn coral" id="paperOk" style="font-size:20px;margin-top:8px">I've got my notebook and pencil ✓</button></div>`;
+    say(msg);
+    $('#paperOk').onclick = () => { sfx.good(); runQuiz(pane, subj, u, level, Object.assign({}, opts, { _paperOk: true })); };
+    return;
+  }
   const qs = opts.questions || buildQuiz(subj, u, level, 8);
   const res = qs.map(() => null); const twmTally = {}; let i = 0, tries = 0, t0 = Date.now(), streak = 0, reflected = 0;
   const hintText = G[u.id] ? G[u.id].hint : 'Read every answer carefully. Which one makes the most sense? Why?';
@@ -605,7 +612,7 @@ function runQuiz(pane, subj, u, level, opts = {}) {
     const q = qs[i]; tries = 0;
     pane.innerHTML = `<div class="qwrap card"><div class="qtop"><span class="chip">${LV[level] || 'Brave'} · ${i + 1} of ${qs.length}</span><div class="dots">${qs.map((_, k) => `<i class="${res[k] === true ? 'ok' : res[k] === false ? 'no' : ''} ${k === i ? 'cur' : ''}"></i>`).join('')}</div></div>
       <div class="row" style="justify-content:space-between;align-items:flex-start"><div>${q.twm ? `<span class="chip" style="background:var(--sun);color:#173a40" title="${esc(TWM_INFO[q.twm] || 'asking good questions')}">Thinking skill: ${esc(q.twm)}</span> <span class="small muted">${esc(TWM_INFO[q.twm] || 'asking good questions')}</span>` : ''}<p class="qtext">${esc(q.q)}</p></div><button class="btn ghost" id="hear" aria-label="Read the question aloud">Hear it</button></div>
-      ${q.vis ? `<div class="vis">${q.vis}</div>` : ''}
+      ${q.vis ? `<div class="vis">${q.vis}</div>` : ''}${subj === 'maths' ? '<p class="small" style="margin:0 0 10px;font-weight:700;color:var(--sea)">✏️ Work it out in your notebook first, then tap your answer.</p>' : ''}
       <div class="opts">${q.opts.map(o => `<button class="opt" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn ghost" id="hint">Hint, please</button></div>
       <div class="feedback" id="fb"></div></div>`;
@@ -635,7 +642,7 @@ function runQuiz(pane, subj, u, level, opts = {}) {
   const finish = async () => {
     const correct = res.filter(x => x === true).length, total = qs.length, secs = Math.round((Date.now() - t0) / 1000);
     qs.forEach((q, k) => { if (q.twm) { const a = twmTally[q.twm] || [0, 0]; a[0] += res[k] ? 1 : 0; a[1]++; twmTally[q.twm] = a; } });
-    await logSession({ kind: 'quiz', subj, unit: u.id, level: level || 'brave', correct, total, secs, twm: twmTally });
+    await logSession({ kind: 'quiz', subj, unit: u.id, level: level || 'brave', correct, total, secs, twm: twmTally, paper: subj === 'maths' ? true : undefined });
     markMission('quiz'); addBrave(1); saveState();
     const pass = correct >= Math.ceil(total * 0.8);
     if (pass) { sfx.fanfare(); confetti(); }
@@ -817,7 +824,10 @@ function viewWonder() {
   const mine = all.slice(-6).reverse();
   const newReplies = all.filter(s => replyFor(s.id) && !(S.seenReplies || []).includes(s.id));
   const canSpeak = !!(DICT || SR);
-  const sample = shuffle(LIB).slice(0, 6);
+  const CLASS_FROM = 76; /* entries from here on follow class posts and upcoming topics (newest last) */
+  const classQs = LIB.slice(CLASS_FROM), ready = classQs.slice(-3).concat(shuffle(classQs.slice(0, -3)).slice(0, 3));
+  const sample = shuffle(LIB.slice(0, CLASS_FROM)).slice(0, 5);
+  const qa = e => `<details class="wonderq" style="cursor:pointer"><summary>${esc(e[1])}</summary><p style="font-weight:500;margin:8px 0 4px">${esc(e[2])}</p><p style="margin:0"><b>Your turn:</b> ${esc(e[3])}</p></details>`;
   main.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
     <div class="card"><div class="owl">${owl(84)}<div><h1>Wonder Tree</h1><p class="muted">Brave explorers ask questions! Type or say your question for Professor Hoot.</p></div></div>
       ${newReplies.length ? `<div class="answer" style="background:var(--sun);color:#173a40;margin-top:12px"><b>Professor Hoot replied!</b>${newReplies.map(r => `<p style="margin:8px 0 0"><b>You asked:</b> ${esc(r.text)}<br>${esc(replyFor(r.id))}</p>`).join('')}<button class="btn" id="gotIt" style="margin-top:10px">Thank you, Professor Hoot!</button></div>` : ''}
@@ -833,7 +843,8 @@ function viewWonder() {
         <p class="big" style="font-size:40px;color:var(--coral)">${all.length} questions asked</p>
         <h3 style="margin-top:12px">Your recent questions</h3>${mine.length ? `<ul>${mine.map(m => `<li>${esc(m.text)} ${replyFor(m.id) || m.answered ? '<span class="chip">answered</span>' : '<span class="chip next">waiting for Professor Hoot</span>'}</li>`).join('')}</ul>` : '<p class="muted">No questions yet. Be brave and ask the first one!</p>'}
       </div>
-      <div class="card"><h3>Questions other explorers asked</h3><p class="muted small">Tap a question to see Professor Hoot's answer.</p><div style="display:grid;gap:8px;margin-top:8px">${sample.map((e, i) => `<details class="wonderq" style="cursor:pointer"><summary>${esc(e[1])}</summary><p style="font-weight:500;margin:8px 0 4px">${esc(e[2])}</p><p style="margin:0"><b>Your turn:</b> ${esc(e[3])}</p></details>`).join('')}</div></div>
+      <div class="card" style="border:3px solid var(--sun)"><h3>Get ready for class</h3><p class="muted small">Questions about what your class is learning now and next. Read one each evening!</p><div style="display:grid;gap:8px;margin-top:8px">${ready.map(e => qa(e)).join('')}</div></div>
+      <div class="card"><h3>Questions other explorers asked</h3><p class="muted small">Tap a question to see Professor Hoot's answer.</p><div style="display:grid;gap:8px;margin-top:8px">${sample.map(e => qa(e)).join('')}</div></div>
     </div></div>`;
   pendingWonder = '';
   if ($('#gotIt')) $('#gotIt').onclick = () => { S.seenReplies = (S.seenReplies || []).concat(newReplies.map(r => r.id)); saveLocal(); addBrave(1); render(); };
@@ -919,6 +930,7 @@ function viewGrown() {
     <div class="card kpi"><span class="small muted">Days active, last 7</span><div class="big">${days}</div><span class="small">Aim: 5 days</span></div>
     <div class="card kpi"><span class="small muted">Quiz minutes, last 7 days</span><div class="big">${mins}</div><span class="small">Aim: 50</span></div>
     <div class="card kpi"><span class="small muted">Maths first-try accuracy</span><div class="big">${acc(quizzes.filter(s => s.subj === 'maths')) ?? '–'}${acc(quizzes.filter(s => s.subj === 'maths')) != null ? '%' : ''}</div><span class="small">Last 7 days: ${acc(quizzes.filter(s => s.subj === 'maths' && s.t >= week)) ?? '–'}%</span></div>
+    <div class="card kpi"><span class="small muted">Maths rounds with notebook ✓</span><div class="big">${quizzes.filter(s => s.subj === 'maths' && s.paper).length}</div><span class="small">He confirms before every maths quiz</span></div>
     <div class="card kpi"><span class="small muted">Questions he asked</span><div class="big">${qAsked}</div><span class="small">Aim: 1 a day</span></div>
   </section>
   <section class="card" style="margin-top:16px"><h2>Memory and sequencing (screener focus)</h2>
