@@ -819,18 +819,66 @@ async function loadReplies() {
   if (!db) return;
   try { const snap = await db.collection('replies').get(); S.replies = S.replies || {}; snap.docs.forEach(d => { const v = d.data(); if (v && v.answer) S.replies[d.id] = v.answer; }); saveLocal(); } catch (e) {}
 }
+/* reusable microphone: types what he says into a box, tidied */
+function attachMic(btn, box, note, tidy = tidyQuestion) {
+  if (!btn) return;
+  let on = false, rec = null, heard = '';
+  const label = btn.textContent;
+  const done = () => { on = false; btn.textContent = label; if (heard.trim()) { box.value = tidy(heard); if (note) note.innerHTML = '<b>I typed what you said and tidied it.</b> Check it is right.'; sfx.good(); } heard = ''; };
+  btn.onclick = () => {
+    if (on) { if (DICT) DICT.stop().catch(() => {}); if (rec) rec.stop(); return; }
+    heard = ''; box.value = ''; if (note) note.textContent = 'Listening… speak now.';
+    if (DICT) {
+      DICT.onPartial(({ text }) => { box.value = (heard + ' ' + text).trim(); });
+      DICT.onFinal(({ text }) => { heard = (heard + ' ' + text).trim(); box.value = heard; });
+      DICT.onState(({ state }) => { if (state === 'listening') { on = true; btn.textContent = '⏹ Stop'; } else if (on) done(); });
+      DICT.start().catch(() => { if (note) note.textContent = 'The microphone is not available. You can type instead!'; btn.remove(); });
+    } else if (SR) {
+      try {
+        rec = new SR(); rec.lang = 'en-GB'; rec.interimResults = true; rec.continuous = false;
+        rec.onresult = e => { let fin = '', tmp = ''; for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else tmp += r[0].transcript; } box.value = (fin || tmp).trim(); heard = fin || tmp || heard; };
+        rec.onerror = () => { if (note) note.textContent = 'I could not hear that. Try again, or type it.'; };
+        rec.onend = done; rec.start(); on = true; btn.textContent = '⏹ Stop';
+      } catch (e) { if (note) note.textContent = 'The microphone is not available here. You can type instead!'; }
+    }
+  };
+}
+const tidyAnswer = t => { let a = tidyQuestion(t).replace(/\?$/, ''); if (a && !/[.!?]$/.test(a)) a += '.'; return a; };
+/* the "your turn" thinking box: records his answer for Professor Hoot to check overnight */
+function thinkingBox(holder, yourTurn, fromQ) {
+  holder.innerHTML = `<div class="answer" style="margin-top:10px;border:2px solid var(--sun)"><p style="margin:0 0 6px"><b>Your turn to think:</b> ${esc(yourTurn)}</p>
+    <textarea class="tk" rows="2" placeholder="I think… because…"></textarea><p class="small muted tkn" style="min-height:18px;margin:4px 0"></p>
+    <div class="row">${DICT || SR ? '<button class="btn sun tkm">🎤 Say my answer</button>' : ''}<button class="btn tks">Save my answer</button><button class="btn ghost tkh">Hear the question</button></div></div>`;
+  const box = holder.querySelector('.tk'), note = holder.querySelector('.tkn');
+  attachMic(holder.querySelector('.tkm'), box, note, tidyAnswer);
+  holder.querySelector('.tkh').onclick = () => say('Your turn to think. ' + yourTurn);
+  holder.querySelector('.tks').onclick = async () => {
+    const ans = tidyAnswer(box.value); if (ans.length < 2) { note.textContent = 'Type or say your answer first!'; return; }
+    await logSession({ kind: 'thinking', q: yourTurn.slice(0, 300), a: ans.slice(0, 400), from: (fromQ || '').slice(0, 300), text: (yourTurn + ' → ' + ans).slice(0, 400), answered: false });
+    addBrave(2); saveState(); sfx.fanfare();
+    holder.innerHTML = `<div class="answer" style="margin-top:10px"><b style="color:var(--leaf)">Brilliant thinking! +2 brave points.</b><p style="margin:6px 0 0">Professor Hoot will check your answer tonight. Come back tomorrow to see what he says!</p></div>`;
+    say('Brilliant thinking! Professor Hoot will check your answer tonight. Come back tomorrow to see what he says.');
+  };
+}
 function viewWonder() {
-  const all = S.sessions.filter(s => s.kind === 'wonder');
+  const all = S.sessions.filter(s => s.kind === 'wonder'), thinks = S.sessions.filter(s => s.kind === 'thinking');
   const mine = all.slice(-6).reverse();
-  const newReplies = all.filter(s => replyFor(s.id) && !(S.seenReplies || []).includes(s.id));
+  const seen = S.seenReplies || [];
+  const newReplies = all.filter(s => replyFor(s.id) && !seen.includes(s.id));
+  const newChecks = thinks.filter(s => replyFor(s.id) && !seen.includes(s.id));
+  const waitingThinks = thinks.filter(s => !replyFor(s.id)).length;
   const canSpeak = !!(DICT || SR);
   const CLASS_FROM = 76; /* entries from here on follow class posts and upcoming topics (newest last) */
   const classQs = LIB.slice(CLASS_FROM), ready = classQs.slice(-3).concat(shuffle(classQs.slice(0, -3)).slice(0, 3));
   const sample = shuffle(LIB.slice(0, CLASS_FROM)).slice(0, 5);
-  const qa = e => `<details class="wonderq" style="cursor:pointer"><summary>${esc(e[1])}</summary><p style="font-weight:500;margin:8px 0 4px">${esc(e[2])}</p><p style="margin:0"><b>Your turn:</b> ${esc(e[3])}</p></details>`;
+  const qa = (e, k) => `<details class="wonderq" style="cursor:pointer"><summary>${esc(e[1])}</summary><p style="font-weight:500;margin:8px 0 4px">${esc(e[2])}</p><p style="margin:0"><b>Your turn:</b> ${esc(e[3])}</p><div class="row" style="margin-top:8px"><button class="btn ghost small" data-hear="${k}">🔊 Hear it</button><button class="btn sun small" data-ans="${k}">✏️ Answer it</button></div><div data-tb="${k}"></div></details>`;
+  const lists = { r: ready, s: sample };
   main.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
     <div class="card"><div class="owl">${owl(84)}<div><h1>Wonder Tree</h1><p class="muted">Brave explorers ask questions! Type or say your question for Professor Hoot.</p></div></div>
-      ${newReplies.length ? `<div class="answer" style="background:var(--sun);color:#173a40;margin-top:12px"><b>Professor Hoot replied!</b>${newReplies.map(r => `<p style="margin:8px 0 0"><b>You asked:</b> ${esc(r.text)}<br>${esc(replyFor(r.id))}</p>`).join('')}<button class="btn" id="gotIt" style="margin-top:10px">Thank you, Professor Hoot!</button></div>` : ''}
+      ${newReplies.length || newChecks.length ? `<div class="answer" style="background:var(--sun);color:#173a40;margin-top:12px">
+        ${newReplies.length ? `<b>Professor Hoot replied!</b>${newReplies.map(r => `<p style="margin:8px 0 0"><b>You asked:</b> ${esc(r.text)}<br>${esc(replyFor(r.id))}</p>`).join('')}` : ''}
+        ${newChecks.length ? `<p style="margin:${newReplies.length ? '12px' : '0'} 0 0"><b>Professor Hoot checked your thinking!</b></p>${newChecks.map(r => `<p style="margin:8px 0 0"><b>Question:</b> ${esc(r.q || '')}<br><b>You said:</b> ${esc(r.a || '')}<br><b>Professor Hoot:</b> ${esc(replyFor(r.id))}</p>`).join('')}` : ''}
+        <div class="row" style="margin-top:10px"><button class="btn ghost" id="hearReplies">🔊 Hear it</button><button class="btn" id="gotIt">Thank you, Professor Hoot!</button></div></div>` : ''}
       <p style="margin:14px 0 6px"><b>Start your question with:</b></p>
       <div class="starters">${['Why', 'How', 'What if', 'What', 'Where', 'Who', 'When'].map(w => `<button data-s="${w}">${w}…</button>`).join('')}</div>
       <textarea id="wq" rows="3" style="margin-top:12px" placeholder="Why do leaves fall off trees?">${esc(pendingWonder)}</textarea>
@@ -839,41 +887,24 @@ function viewWonder() {
       <div id="ans"></div>
     </div>
     <div style="display:grid;gap:16px;align-content:start">
-      <div class="card"><h3>Question power</h3><p class="muted small">Good thinkers ask "why" and "how" questions. Each question earns 2 brave points.</p>
-        <p class="big" style="font-size:40px;color:var(--coral)">${all.length} questions asked</p>
+      <div class="card"><h3>Question power</h3><p class="muted small">Good thinkers ask "why" and "how" questions, and try to answer them too.</p>
+        <p class="big" style="font-size:36px;color:var(--coral);margin:4px 0">${all.length} question${all.length === 1 ? '' : 's'} asked · ${thinks.length} answer${thinks.length === 1 ? '' : 's'} given</p>
+        ${waitingThinks ? `<p class="small"><span class="chip next">${waitingThinks} answer${waitingThinks > 1 ? 's' : ''} waiting for Professor Hoot to check</span></p>` : ''}
         <h3 style="margin-top:12px">Your recent questions</h3>${mine.length ? `<ul>${mine.map(m => `<li>${esc(m.text)} ${replyFor(m.id) || m.answered ? '<span class="chip">answered</span>' : '<span class="chip next">waiting for Professor Hoot</span>'}</li>`).join('')}</ul>` : '<p class="muted">No questions yet. Be brave and ask the first one!</p>'}
       </div>
-      <div class="card" style="border:3px solid var(--sun)"><h3>Get ready for class</h3><p class="muted small">Questions about what your class is learning now and next. Read one each evening!</p><div style="display:grid;gap:8px;margin-top:8px">${ready.map(e => qa(e)).join('')}</div></div>
-      <div class="card"><h3>Questions other explorers asked</h3><p class="muted small">Tap a question to see Professor Hoot's answer.</p><div style="display:grid;gap:8px;margin-top:8px">${sample.map(e => qa(e)).join('')}</div></div>
+      <div class="card" style="border:3px solid var(--sun)"><h3>Get ready for class</h3><p class="muted small">Questions about what your class is learning now and next. Read one each evening and answer the "Your turn"!</p><div style="display:grid;gap:8px;margin-top:8px">${ready.map((e, i) => qa(e, 'r' + i)).join('')}</div></div>
+      <div class="card"><h3>Questions other explorers asked</h3><p class="muted small">Tap a question to see Professor Hoot's answer.</p><div style="display:grid;gap:8px;margin-top:8px">${sample.map((e, i) => qa(e, 's' + i)).join('')}</div></div>
     </div></div>`;
   pendingWonder = '';
-  if ($('#gotIt')) $('#gotIt').onclick = () => { S.seenReplies = (S.seenReplies || []).concat(newReplies.map(r => r.id)); saveLocal(); addBrave(1); render(); };
+  const entry = k => lists[k[0]][+k.slice(1)];
+  main.querySelectorAll('[data-hear]').forEach(b => b.onclick = e => { e.preventDefault(); const en = entry(b.dataset.hear); say(`${en[1]} ${en[2]} Your turn to think: ${en[3]}`); });
+  main.querySelectorAll('[data-ans]').forEach(b => b.onclick = e => { e.preventDefault(); const k = b.dataset.ans, en = entry(k); thinkingBox(main.querySelector(`[data-tb="${k}"]`), en[3], en[1]); say('Your turn to think. ' + en[3]); });
+  if ($('#hearReplies')) $('#hearReplies').onclick = () => say(newReplies.map(r => `You asked: ${r.text}. ${replyFor(r.id)}`).concat(newChecks.map(r => `The question was: ${r.q}. You said: ${r.a}. Professor Hoot says: ${replyFor(r.id)}`)).join(' '));
+  if ($('#gotIt')) $('#gotIt').onclick = () => { S.seenReplies = seen.concat(newReplies.map(r => r.id), newChecks.map(r => r.id)); saveLocal(); addBrave(1); render(); };
   const box = $('#wq'), note = $('#tidyNote');
   main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { box.value = b.dataset.s + ' ' + box.value.replace(/^(Why|How|What if|What|Where|Who|When)\s*/i, ''); box.focus(); });
   $('#fix').onclick = () => { const before = box.value; box.value = tidyQuestion(before); note.textContent = box.value !== before.trim() ? 'I tidied your question: capital letter, spaces and question mark.' : 'Your question already looks great!'; };
-  /* voice: Claude dictation in the Claude app, the browser's own speech recognition on a tablet */
-  if ($('#mic')) {
-    let on = false, rec = null, heard = '';
-    const done = () => { on = false; const b = $('#mic'); if (b) b.textContent = '🎤 Say it'; if (heard.trim()) { box.value = tidyQuestion(heard); note.innerHTML = '<b>I typed what you said and tidied it.</b> Check it is right, then tap Ask Professor Hoot.'; sfx.good(); } heard = ''; };
-    $('#mic').onclick = () => {
-      const b = $('#mic');
-      if (on) { if (DICT) DICT.stop().catch(() => {}); if (rec) rec.stop(); return; }
-      heard = ''; box.value = ''; note.textContent = 'Listening… say your question.';
-      if (DICT) {
-        DICT.onPartial(({ text }) => { box.value = (heard + ' ' + text).trim(); });
-        DICT.onFinal(({ text }) => { heard = (heard + ' ' + text).trim(); box.value = heard; });
-        DICT.onState(({ state }) => { if (state === 'listening') { on = true; b.textContent = '⏹ Stop'; } else if (on) done(); });
-        DICT.start().catch(() => { note.textContent = 'The microphone is not available. You can type instead!'; b.remove(); });
-      } else if (SR) {
-        try {
-          rec = new SR(); rec.lang = 'en-GB'; rec.interimResults = true; rec.continuous = false;
-          rec.onresult = e => { let fin = '', tmp = ''; for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else tmp += r[0].transcript; } heard = fin || heard; box.value = (fin || tmp).trim(); if (!fin && tmp) heard = tmp; };
-          rec.onerror = () => { note.textContent = 'I could not hear that. Try again, or type your question.'; };
-          rec.onend = done; rec.start(); on = true; b.textContent = '⏹ Stop';
-        } catch (e) { note.textContent = 'The microphone is not available here. You can type instead!'; }
-      }
-    };
-  }
+  attachMic($('#mic'), box, note);
   $('#ask').onclick = async () => {
     const q = tidyQuestion(box.value); const out = $('#ans');
     if (q.length < 4) { out.innerHTML = '<p class="muted">Type or say your question first!</p>'; return; }
@@ -881,9 +912,11 @@ function viewWonder() {
     const rec = { kind: 'wonder', text: q.slice(0, 300), answered: false };
     markMission('wonder'); addBrave(2);
     const showAnswer = (j, source) => {
-      out.innerHTML = `<div class="answer">${j.fixed && j.fixed !== q ? `<p class="small"><b>How to write it:</b> ${esc(j.fixed)}</p>` : ''}<p><b>${esc(j.praise || 'What a brave question!')}</b></p><p style="font-size:19px">${esc(j.answer || '')}</p>${j.yourTurn ? `<p style="background:var(--sun);color:#173a40;border-radius:12px;padding:10px"><b>Your turn to think:</b> ${esc(j.yourTurn)}</p><textarea id="mythink" rows="2" placeholder="I think… because…"></textarea><button class="btn" id="thinkBtn" style="margin-top:8px">Save my thinking</button>` : ''}<div class="row" style="margin-top:10px"><button class="btn ghost" id="hearA">Hear it</button>${source === 'library' ? '<span class="small muted">From Professor Hoot\'s answer book</span>' : ''}</div></div>`;
-      $('#hearA').onclick = () => say(`${j.answer} ${j.yourTurn ? 'Your turn to think: ' + j.yourTurn : ''}`);
-      if ($('#thinkBtn')) $('#thinkBtn').onclick = async () => { const t = $('#mythink').value.trim(); if (!t) return; await logSession({ kind: 'thinking', text: (j.yourTurn + ' → ' + t).slice(0, 400) }); addBrave(2); saveState(); sfx.fanfare(); $('#thinkBtn').replaceWith(Object.assign(document.createElement('p'), { innerHTML: '<b style="color:var(--leaf)">Brilliant thinking! +2 brave points.</b>' })); };
+      out.innerHTML = `<div class="answer">${j.fixed && j.fixed !== q ? `<p class="small"><b>How to write it:</b> ${esc(j.fixed)}</p>` : ''}<p><b>${esc(j.praise || 'What a brave question!')}</b></p><p style="font-size:19px">${esc(j.answer || '')}</p><div class="row"><button class="btn ghost" id="hearA">🔊 Hear it again</button>${source === 'library' ? '<span class="small muted">From Professor Hoot\'s answer book</span>' : ''}</div><div id="tbMain"></div></div>`;
+      const speech = `${j.praise || ''} ${j.answer} ${j.yourTurn ? 'Your turn to think: ' + j.yourTurn : ''}`;
+      $('#hearA').onclick = () => say(speech);
+      if (j.yourTurn) thinkingBox($('#tbMain'), j.yourTurn, q);
+      say(speech);
     };
     if (SAMPLE) {
       out.innerHTML = `<div class="answer"><b>Professor Hoot is thinking…</b></div>`;
@@ -900,7 +933,8 @@ Rules: simple words, warm tone, true facts. If the question is scary, unsafe, ab
     const m = libraryMatch(q);
     if (m) { rec.answered = true; await logSession(rec); saveState(); showAnswer({ praise: 'What a brave question!', answer: m[2], yourTurn: m[3] }, 'library'); return; }
     await logSession(rec); saveState(); sfx.good();
-    out.innerHTML = `<div class="answer"><p><b>What a brave question!</b> Professor Hoot needs to look this one up in his big book. Your question is saved, and he will reply soon. Look for "Professor Hoot replied!" here.</p><p class="small muted">Grown-ups: you'll find it on the Grown-ups page under "Questions waiting for Professor Hoot".</p></div>`;
+    out.innerHTML = `<div class="answer"><p><b>What a brave question!</b> Professor Hoot needs to look this one up in his big book. Your question is saved, and he will reply soon. Look for "Professor Hoot replied!" here.</p><p class="small muted">Grown-ups: you'll find it on the Grown-ups page under "Waiting for Professor Hoot".</p></div>`;
+    say('What a brave question! Professor Hoot needs to look this one up. He will reply soon.');
   };
 }
 
@@ -945,7 +979,7 @@ function viewGrown() {
   <section class="card" style="margin-top:16px"><h2>Year 2 handbook: every Cambridge Stage 2 objective</h2><p class="muted small">From the Cambridge Year 2 objectives document you shared (English, maths, science), plus the Cambridge Primary Computing strands for ICT. Open a subject to see every objective and jump to the matching practice unit.</p>${handbookHTML()}</section>
   <section class="card" style="margin-top:16px"><h2>Taught so far in class</h2><p class="muted small">Dates come from class posts on Seesaw. Humanities isn't in the Cambridge core document, so those rows follow the class topics.</p>
     <div class="scroll"><table class="stack"><thead><tr><th>Subject</th><th>Code</th><th>Objective</th><th>In class</th><th>His practice</th></tr></thead><tbody>${syl}</tbody></table></div></section>
-  <section class="card" style="margin-top:16px"><h2>Questions waiting for Professor Hoot</h2>${waitingHTML()}</section>
+  <section class="card" style="margin-top:16px"><h2>Waiting for Professor Hoot</h2>${waitingHTML()}</section>
   <section class="card" style="margin-top:16px"><h2>Questions and thinking he saved</h2>${qList.length ? `<ul>${qList.map(q => `<li><span class="small muted">${new Date(q.t).toLocaleDateString()} · ${q.kind === 'myquestion' ? 'Question for you' : q.kind === 'thinking' ? 'His thinking' : 'Asked Professor Hoot'}:</span> ${esc(q.text)}${q.answer ? ` <span class="muted">(his answer: ${esc(q.answer)})</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Nothing yet.</p>'}</section>
   <section class="card" style="margin-top:16px"><h2>12-week plan to the next report</h2>
     <ol>
@@ -962,17 +996,17 @@ function viewGrown() {
   let armed = false; $('#resetLocal').onclick = () => { if (!armed) { armed = true; $('#rmsg').textContent = 'Click again to confirm.'; return; } S = { stars: 0, brave: 0, levels: {}, mission: {}, sessions: [], sound: S.sound }; saveLocal(); refreshPills(); $('#rmsg').textContent = 'Cleared on this device.'; };
 }
 
-function waitingList() { return S.sessions.filter(s => s.kind === 'wonder' && !s.answered && !replyFor(s.id)); }
+function waitingList() { return S.sessions.filter(s => (s.kind === 'wonder' && !s.answered && !replyFor(s.id)) || (s.kind === 'thinking' && !replyFor(s.id))); }
 function waitingHTML() {
   const w = waitingList();
-  if (!w.length) return '<p class="muted">No questions waiting. Every question he asked has an answer.</p>';
-  return `<p class="muted small">Professor Hoot couldn't answer these yet. Type a reply as Professor Hoot and he'll see it at the Wonder Tree, or copy them all and paste them to Claude in a chat for answers.${db ? ' Questions here are also answered automatically by the nightly update.' : ''}</p>
-    <div class="row" style="margin:8px 0"><button class="btn sun" id="copyQs">Copy all questions</button><span id="copyMsg" class="small"></span></div>
-    ${w.map(q => `<div style="border-top:1px dashed var(--line);padding:10px 0"><p style="margin:0 0 6px"><span class="small muted">${new Date(q.t).toLocaleDateString()}</span> · <b>${esc(q.text)}</b></p><textarea rows="2" data-reply="${esc(q.id)}" placeholder="Professor Hoot's answer (2–3 short sentences, then a question back)"></textarea><button class="btn" data-send="${esc(q.id)}" style="margin-top:6px">Send reply</button></div>`).join('')}`;
+  if (!w.length) return '<p class="muted">Nothing waiting. Every question and answer has a reply from Professor Hoot.</p>';
+  return `<p class="muted small">Questions Professor Hoot couldn't answer yet, and "Your turn" answers waiting to be checked. Type a reply as Professor Hoot (he sees it at the Wonder Tree), or copy them all and paste them to Claude in a chat.${db ? ' The nightly update also answers and checks these automatically.' : ''}</p>
+    <div class="row" style="margin:8px 0"><button class="btn sun" id="copyQs">Copy all for Claude</button><span id="copyMsg" class="small"></span></div>
+    ${w.map(q => `<div style="border-top:1px dashed var(--line);padding:10px 0"><p style="margin:0 0 6px"><span class="small muted">${new Date(q.t).toLocaleDateString()} · ${q.kind === 'thinking' ? 'His answer to check' : 'His question'}</span><br>${q.kind === 'thinking' ? `<b>Question:</b> ${esc(q.q || '')}<br><b>He said:</b> ${esc(q.a || q.text)}` : `<b>${esc(q.text)}</b>`}</p><textarea rows="2" data-reply="${esc(q.id)}" placeholder="${q.kind === 'thinking' ? 'Professor Hoot\'s feedback: praise, right or nearly, the correct idea, one small next question' : 'Professor Hoot\'s answer: 2–3 short sentences, then a question back'}"></textarea><button class="btn" data-send="${esc(q.id)}" style="margin-top:6px">Send reply</button></div>`).join('')}`;
 }
 function bindWaiting() {
   const c = $('#copyQs');
-  if (c) c.onclick = () => { const txt = 'My son (Year 2, age 7) asked these questions. Please answer each in 2-3 simple sentences with a fun fact, then ask him one question back:\n' + waitingList().map((q, i) => `${i + 1}. ${q.text}`).join('\n'); navigator.clipboard.writeText(txt).then(() => { $('#copyMsg').textContent = 'Copied! Paste it into a chat with Claude.'; }).catch(() => { $('#copyMsg').textContent = 'Could not copy. Select the questions and copy them by hand.'; }); };
+  if (c) c.onclick = () => { const txt = 'My son (Year 2, age 7) is using his learning app. For each item below: if it is a QUESTION, answer it in 2-3 simple sentences with a fun fact and ask him one question back. If it is an ANSWER to check, praise his thinking, say if he is right or nearly right, gently explain the correct idea, and ask one small next question.\n' + waitingList().map((q, i) => q.kind === 'thinking' ? `${i + 1}. ANSWER TO CHECK – question: ${q.q} – he said: ${q.a}` : `${i + 1}. QUESTION: ${q.text}`).join('\n'); navigator.clipboard.writeText(txt).then(() => { $('#copyMsg').textContent = 'Copied! Paste it into a chat with Claude.'; }).catch(() => { $('#copyMsg').textContent = 'Could not copy. Select the questions and copy them by hand.'; }); };
   main.querySelectorAll('[data-send]').forEach(b => b.onclick = async () => {
     const id = b.dataset.send, ta = main.querySelector(`[data-reply="${CSS.escape(id)}"]`), a = ta.value.trim(); if (!a) return;
     S.replies = S.replies || {}; S.replies[id] = a.slice(0, 800); saveLocal();
