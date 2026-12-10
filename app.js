@@ -87,10 +87,57 @@ function drum(kind, when) {
 /* =================== voice =================== */
 let TTS = null;
 CL.use('tts').then(t => { TTS = t; }).catch(() => {});
-async function say(text) {
+/* ---- expressive voice ----
+   Text is split into sentences; each gets its own pitch/pace (questions rise, exclamations brighten),
+   "Your turn" lines use a second voice, and Professor Hoot gets a little owl call first. */
+let VOICES = [];
+function loadVoices() { try { VOICES = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); } catch (e) { VOICES = []; } }
+try { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; } catch (e) {}
+const VOICE_PREFS = [/natural/i, /premium/i, /enhanced/i, /neural/i, /^Google UK English Female/i, /Serena|Martha|Kate|Stephanie|Libby|Sonia|Maisie/i, /Samantha|Ava|Allison|Susan|Karen|Moira|Tessa|Fiona/i, /^Google US English/i, /Daniel|Arthur|Oliver/i];
+function bestVoice(exclude) {
+  if (!VOICES.length) loadVoices();
+  if (S.voiceName && !exclude) { const v = VOICES.find(x => x.name === S.voiceName); if (v) return v; }
+  const pool = VOICES.filter(v => !exclude || v.name !== exclude.name);
+  for (const re of VOICE_PREFS) { const v = pool.find(x => re.test(x.name) && /en-GB/i.test(x.lang)) || pool.find(x => re.test(x.name)); if (v) return v; }
+  return pool.find(v => /en-GB/i.test(v.lang)) || pool[0] || null;
+}
+function owlCall() { tone(392, 0, 0.22, 'sine', 0.12); tone(330, 0.24, 0.32, 'sine', 0.12); }
+function sentences(text) {
+  return String(text).replace(/\s+/g, ' ').match(/[^.!?]+[.!?]*["')]*\s*/g)?.map(x => x.trim()).filter(Boolean) || [String(text)];
+}
+function splitRoles(text) {
+  /* "Your turn to think: …" and "Your turn: …" are spoken by the second voice */
+  const out = []; const parts = String(text).split(/(Your turn(?: to think)?:)/i);
+  let role = 'hoot';
+  for (const part of parts) { if (/^Your turn/i.test(part)) { role = 'think'; out.push({ text: part.replace(/:$/, '!'), who: 'think' }); continue; } if (part.trim()) out.push({ text: part, who: role }); }
+  return out;
+}
+async function say(text, opts = {}) {
   if (!text) return;
-  if (TTS) { try { await TTS.speak(text, { rate: 0.9 }); return; } catch (e) { if (e && e.code === 'not_granted') TTS = null; } }
-  try { if ('speechSynthesis' in window) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 0.9; u.lang = 'en-GB'; speechSynthesis.speak(u); } } catch (e) {}
+  hush();
+  const chunks = (Array.isArray(text) ? text : splitRoles(text)).flatMap(c => sentences(c.text).map((t, i) => ({ text: t, who: c.who || 'hoot', first: i === 0 })));
+  if (!chunks.length) return;
+  if (opts.owl !== false && S.sound) owlCall();
+  const base = S.rate || 0.95;
+  const style = c => { const q = /\?["')]*$/.test(c.text), ex = /!["')]*$/.test(c.text);
+    let rate = base, pitch = c.who === 'think' ? 1.3 : 1.12;
+    if (q) { pitch += 0.15; rate -= 0.04; } if (ex) { pitch += 0.12; rate += 0.07; }
+    if (/^(brilliant|super|fantastic|amazing|wow|yes|great|well done|what a)/i.test(c.text)) { pitch += 0.1; rate += 0.05; }
+    return { rate: Math.max(0.7, Math.min(1.5, rate)), pitch: Math.max(0.5, Math.min(2, pitch)) }; };
+  if (TTS) {
+    try {
+      const hootV = S.claudeVoice || 'buttery', thinkV = hootV === 'airy' ? 'rounded' : 'airy';
+      await sleep(opts.owl === false ? 0 : 450);
+      await TTS.speak(chunks.map(c => ({ text: c.text, voice: c.who === 'think' ? thinkV : hootV, rate: style(c).rate, language: 'en' })));
+      return;
+    } catch (e) { if (e && e.code === 'not_granted') TTS = null; else if (e && (e.code === 'viewer_stopped' || e.code === 'stopped')) return; }
+  }
+  try {
+    if (!('speechSynthesis' in window)) return;
+    const v1 = bestVoice(), v2 = bestVoice(v1) || v1;
+    await sleep(opts.owl === false ? 0 : 500);
+    chunks.forEach(c => { const u = new SpeechSynthesisUtterance(c.text), st = style(c); u.voice = c.who === 'think' ? v2 : v1; u.lang = (u.voice && u.voice.lang) || 'en-GB'; u.rate = st.rate; u.pitch = st.pitch; speechSynthesis.speak(u); });
+  } catch (e) {}
 }
 function hush() { try { TTS && TTS.stop(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} }
 const plain = s => String(s).replace(/\*\*/g, '');
@@ -616,8 +663,9 @@ function runQuiz(pane, subj, u, level, opts = {}) {
       <div class="opts">${q.opts.map(o => `<button class="opt" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn ghost" id="hint">Hint, please</button></div>
       <div class="feedback" id="fb"></div></div>`;
-    $('#hear').onclick = () => say(q.sayText || (q.q + '. ' + q.opts.join(', or ')));
-    if (q.sayText) say(q.sayText);
+    const optWords = q.opts.length > 1 ? q.opts.slice(0, -1).join(', ') + ', or ' + q.opts[q.opts.length - 1] : q.opts[0];
+    $('#hear').onclick = () => q.sayText ? say(q.sayText, { owl: false }) : say(`${q.q.replace(/[.?]?$/, '?')} Is it ${optWords}?`, { owl: false });
+    if (q.sayText) say(q.sayText, { owl: false });
     $('#hint').onclick = () => { const fb = $('#fb'); fb.className = 'feedback show try'; fb.innerHTML = `<div class="owl">${owl(48)}<div>${esc(hintText)}</div></div>`; };
     pane.querySelectorAll('.opt').forEach(b => b.onclick = () => answer(b));
   };
@@ -989,8 +1037,18 @@ function viewGrown() {
     </ol>
     <p class="muted small">Talking points for ${esc(CFG.teacher || 'the teacher')}: ask which strategies they want practised at home, whether any screening will be repeated, and whether questions are being asked more often in class.</p>
   </section>
+  <section class="card" style="margin-top:16px"><h2>Voice settings</h2>
+    <p class="muted small">Choose how Professor Hoot sounds. ${TTS ? 'This version uses Claude voices.' : 'This uses the voices installed on this device. On an iPad you can add more natural ones: Settings → Accessibility → Spoken Content → Voices → English, then download a voice marked "Enhanced" or "Premium" (for example Serena, Ava or Daniel), and choose it here.'}</p>
+    <div class="row" style="margin-top:8px"><label for="vSel"><b>Voice</b></label>
+      <select id="vSel" style="font:inherit;padding:10px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);max-width:100%">${TTS ? ['buttery', 'airy', 'glassy', 'rounded'].map(v => `<option value="${v}" ${(S.claudeVoice || 'buttery') === v ? 'selected' : ''}>${v[0].toUpperCase() + v.slice(1)}</option>`).join('') : `<option value="">Best available (automatic)</option>` + (loadVoices(), VOICES).map(v => `<option value="${esc(v.name)}" ${S.voiceName === v.name ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></div>
+    <div class="row" style="margin-top:10px"><label for="vRate"><b>Speed</b></label><input type="range" id="vRate" min="0.75" max="1.2" step="0.05" value="${S.rate || 0.95}" style="width:220px"><span id="vRateV" class="small">${S.rate || 0.95}</span></div>
+    <div class="row" style="margin-top:10px"><button class="btn sun" id="vTest">🔊 Test the voice</button></div>
+  </section>
   <section class="card" style="margin-top:16px"><h2>Reset</h2><p class="muted small">Clears progress saved on this device only.</p><button class="btn ghost" id="resetLocal">Clear this device</button> <span id="rmsg" class="small"></span></section>`;
   bindWaiting();
+  $('#vSel').onchange = e => { if (TTS) S.claudeVoice = e.target.value; else S.voiceName = e.target.value; saveLocal(); };
+  $('#vRate').oninput = e => { S.rate = +e.target.value; $('#vRateV').textContent = S.rate; saveLocal(); };
+  $('#vTest').onclick = () => say('Hello! I am Professor Hoot. Why is the sky blue? Sunlight is made of all the colours of the rainbow! Your turn to think: why does the sky look black at night?');
   drawMem();
   const ro = new ResizeObserver(drawMem); ro.observe($('#memfig')); stopAll = () => ro.disconnect();
   let armed = false; $('#resetLocal').onclick = () => { if (!armed) { armed = true; $('#rmsg').textContent = 'Click again to confirm.'; return; } S = { stars: 0, brave: 0, levels: {}, mission: {}, sessions: [], sound: S.sound }; saveLocal(); refreshPills(); $('#rmsg').textContent = 'Cleared on this device.'; };
