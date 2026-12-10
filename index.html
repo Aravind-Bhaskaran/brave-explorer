@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brave Explorer</title>
+<meta name="claude:search" content="A playful learning app for a Year 2 child with maths, English, science, ICT and humanities lessons, chants, video links, easy/medium/hard quizzes, memory games and a question-asking tree. It looks like a sunny explorer's island map with big rounded buttons. A grown-ups page tracks progress against the Cambridge Primary Stage 2 syllabus.">
+<meta name="theme-color" content="#0f6f78">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Brave Explorer">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: warm, playful, encouraging – an explorer's adventure for a 7-year-old.
+   IDEA: a treasure-map island; each subject is a place to explore (Number Jungle, Time Cave, Science Lab, Memory Gym, Wonder Tree).
+   PICTURE: a big illustrated island map on Home; every activity is itself the picture.
+   COLOUR and TYPE: sunshine yellow ground, deep sea teal, coral accent; Baloo 2 titles, Nunito body.
+   LAYOUT: sticky top bar with stars; one big working area; huge tap targets for a tablet. */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff6dc,#14262b);--card:light-dark(#ffffff,#1d353b);--ink:light-dark(#173a40,#f4efe1);--soft:light-dark(#5b7276,#a9c0c2);
+--sea:light-dark(#0f6f78,#3fb6bf);--sea2:light-dark(#d7f0ee,#20454b);--sun:light-dark(#ffc93c,#ffcf55);--coral:light-dark(#ef5d4b,#ff7b69);
+--leaf:light-dark(#3c9a4b,#6cc97a);--line:light-dark(#ecdcae,#2e4f55);--ok:light-dark(#2f8f46,#69d185);--no:light-dark(#d4483a,#ff8577)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Baloo 2",Nunito,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,5vw,46px)}h2{font-size:clamp(24px,3.6vw,34px)}h3{font-size:21px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+a{color:var(--sea)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--sea);color:#fff;display:flex;align-items:center;gap:10px;padding:8px max(3vw,12px);flex-wrap:wrap}
+.top .name{font-family:"Baloo 2";font-weight:800;font-size:22px;margin-right:auto;display:flex;align-items:center;gap:8px}
+.pill{background:rgba(255,255,255,.18);border-radius:99px;padding:4px 12px;font-weight:800;white-space:nowrap}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:10px max(3vw,12px);background:var(--sea2);scroll-snap-type:x proximity}
+nav.tabs a{flex:none;text-decoration:none;color:var(--ink);font-weight:800;padding:10px 16px;border-radius:14px;background:var(--card);min-height:44px;display:flex;align-items:center;gap:6px;border:2px solid transparent}
+nav.tabs a.on{border-color:var(--sea);background:var(--sun);color:#173a40}
+main{max-width:1100px;margin:0 auto;padding:clamp(16px,3vw,32px) max(3vw,14px) 80px}
+.card{background:var(--card);border-radius:22px;padding:clamp(16px,2.4vw,26px);box-shadow:0 3px 0 var(--line)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+.btn{background:var(--sea);color:#fff;font-weight:800;border-radius:16px;padding:12px 20px;min-height:48px;font-size:18px;box-shadow:0 4px 0 rgba(0,0,0,.18)}
+.btn:active{transform:translateY(2px);box-shadow:0 2px 0 rgba(0,0,0,.18)}
+.btn.sun{background:var(--sun);color:#173a40}.btn.coral{background:var(--coral)}.btn.ghost{background:var(--sea2);color:var(--ink);box-shadow:none}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--soft)}.small{font-size:14px}
+.chip{display:inline-block;font-size:13px;font-weight:800;border-radius:99px;padding:2px 10px;background:var(--sea2);color:var(--sea)}
+.chip.next{background:light-dark(#fde7c2,#4a3a1c);color:light-dark(#9a5b00,#ffd27a)}
+</style>
+<header class="top">
+  <div class="name"><svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="22" r="15" fill="#ffc93c"/><circle cx="14" cy="19" r="5" fill="#fff"/><circle cx="26" cy="19" r="5" fill="#fff"/><circle cx="14" cy="19" r="2.4" fill="#173a40"/><circle cx="26" cy="19" r="2.4" fill="#173a40"/><path d="M17 26 L20 30 L23 26Z" fill="#ef5d4b"/><path d="M8 10 L13 15 M32 10 L27 15" stroke="#ffc93c" stroke-width="4" stroke-linecap="round"/></svg><span>Brave Explorer</span></div>
+  <span class="pill" id="starPill" title="Stars">★ 0</span>
+  <span class="pill" id="bravePill" title="Brave points">♥ 0</span>
+  <button class="pill" id="soundBtn" aria-pressed="true" title="Sound on or off">Sound on</button>
+</header>
+<nav class="tabs" id="tabs" aria-label="Places">
+  <a href="#home" data-v="home">Home</a>
+  <a href="#maths" data-v="maths">Number Jungle</a>
+  <a href="#english" data-v="english">Word Workshop</a>
+  <a href="#humanities" data-v="humanities">Time Cave</a>
+  <a href="#science" data-v="science">Science Lab</a>
+  <a href="#ict" data-v="ict">Code Castle</a>
+  <a href="#memory" data-v="memory">Memory Gym</a>
+  <a href="#wonder" data-v="wonder">Wonder Tree</a>
+  <a href="#grownups" data-v="grownups">Grown-ups</a>
+</nav>
+<style>
+/* Home map */
+.hero{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:center}
+@media(max-width:760px){.hero{grid-template-columns:1fr}}
+.map{position:relative;aspect-ratio:16/11;border-radius:26px;overflow:hidden;background:var(--sea)}
+.map svg{position:absolute;inset:0;width:100%;height:100%}
+.map a{position:absolute;transform:translate(-50%,-50%);background:var(--card);color:var(--ink);text-decoration:none;font-weight:800;font-family:"Baloo 2";font-size:clamp(13px,1.8vw,18px);padding:6px 12px;border-radius:14px;box-shadow:0 3px 0 rgba(0,0,0,.25);white-space:nowrap}
+.mission li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
+.mission ol{list-style:none;padding:0;margin:10px 0 0}
+.tick{width:30px;height:30px;border-radius:50%;border:3px solid var(--sea);display:grid;place-items:center;flex:none;font-weight:800}
+.tick.done{background:var(--leaf);border-color:var(--leaf);color:#fff}
+/* Unit cards */
+.unit{display:flex;flex-direction:column;gap:8px;text-align:left;width:100%}
+.unit .bar{height:10px;border-radius:9px;background:var(--sea2);overflow:hidden}.unit .bar i{display:block;height:100%;background:var(--leaf)}
+/* Lesson */
+.seg{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.seg button{padding:10px 18px;border-radius:14px;background:var(--sea2);font-weight:800;min-height:46px}
+.seg button.on{background:var(--sun);color:#173a40}
+.story p{font-size:19px;margin:0 0 12px;padding-left:44px;position:relative}
+.story p::before{content:attr(data-n);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--sun);color:#173a40;display:grid;place-items:center;font-weight:800}
+.chant{background:var(--sea);color:#fff;border-radius:22px;padding:20px}
+.chant p{font-family:"Baloo 2";font-size:clamp(20px,3vw,28px);margin:4px 0;opacity:.55;transition:opacity .2s,transform .2s}
+.chant p.on{opacity:1;transform:scale(1.03);color:var(--sun)}
+.vid{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);background:var(--sea2);border-radius:16px;padding:12px 14px;font-weight:800;min-height:56px}
+.vid .play{width:38px;height:38px;border-radius:12px;background:var(--coral);display:grid;place-items:center;flex:none}
+.wonderq{background:light-dark(#fff3c4,#3b3a1e);border-radius:16px;padding:12px 14px;text-align:left;font-weight:700;width:100%}
+/* Quiz */
+.qwrap{max-width:780px;margin:0 auto}
+.qtop{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.dots{display:flex;gap:6px}.dots i{width:14px;height:14px;border-radius:50%;background:var(--line)}.dots i.ok{background:var(--ok)}.dots i.no{background:var(--sun)}.dots i.cur{outline:3px solid var(--sea)}
+.qtext{font-family:"Baloo 2";font-size:clamp(24px,3.6vw,34px);font-weight:700;margin:6px 0 12px}
+.vis{display:flex;justify-content:center;margin:8px 0 14px}.vis svg{max-width:100%;height:auto}
+.opts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.opt{background:var(--card);border:3px solid var(--line);border-radius:18px;padding:14px;font-size:22px;font-weight:800;min-height:68px;font-family:"Baloo 2"}
+.opt:hover{border-color:var(--sea)}.opt.ok{background:var(--ok);border-color:var(--ok);color:#fff}.opt.no{background:light-dark(#ffe0dc,#4a2622);border-color:var(--no);opacity:.7}
+.feedback{margin-top:14px;border-radius:18px;padding:14px 16px;font-weight:700;display:none}
+.feedback.show{display:block}.feedback.good{background:light-dark(#dff5e4,#1f4029)}.feedback.try{background:light-dark(#fff1c9,#3d3519)}
+.owl{display:flex;gap:12px;align-items:flex-start}.owl svg{flex:none}
+.levels{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.lvl{border-radius:20px;padding:18px;text-align:left;color:#173a40;font-weight:800;min-height:110px;display:flex;flex-direction:column;gap:4px;box-shadow:0 4px 0 rgba(0,0,0,.15)}
+.lvl.e{background:#bfe9c7}.lvl.m{background:#ffe08a}.lvl.h{background:#ffb4a8}
+.lvl .big{font-size:28px}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:20}
+</style>
+<main id="main" aria-live="polite"><p>Loading your adventure…</p></main>
+<style>
+/* Memory gym */
+.mgrid{display:grid;gap:8px;margin:12px auto;max-width:360px}
+.cell{aspect-ratio:1;border-radius:14px;background:var(--sea2);border:3px solid var(--line)}
+.cell.lit{background:var(--sun);border-color:var(--sun)}.cell.pick{background:var(--sea);border-color:var(--sea)}.cell.bad{background:var(--no)}
+.simon{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:340px;margin:12px auto}
+.pad{aspect-ratio:1;border-radius:26px;opacity:.55;transition:opacity .1s,transform .1s}.pad.lit{opacity:1;transform:scale(1.04)}
+.items{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:14px 0;min-height:90px}
+.item{font-size:48px;width:84px;height:84px;display:grid;place-items:center;background:var(--card);border-radius:18px;border:3px solid var(--line)}
+.steps{display:grid;gap:10px}
+.step{background:var(--card);border:3px solid var(--line);border-radius:16px;padding:12px 14px;text-align:left;font-weight:700;font-size:18px;display:flex;gap:10px;align-items:center;min-height:56px}
+.step b{width:30px;height:30px;border-radius:50%;background:var(--sea2);display:grid;place-items:center;flex:none}
+.step.done{border-color:var(--ok)}.step.done b{background:var(--ok);color:#fff}
+/* Wonder */
+.starters{display:flex;gap:8px;flex-wrap:wrap}.starters button{background:var(--sun);color:#173a40;font-weight:800;border-radius:14px;padding:8px 14px;min-height:44px}
+textarea,input[type=text]{width:100%;font:inherit;font-size:19px;border-radius:16px;border:3px solid var(--line);padding:12px;background:var(--card);color:var(--ink)}
+.answer{background:var(--sea2);border-radius:18px;padding:16px;margin-top:12px}
+/* Grown-ups */
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:14px;color:var(--soft)}
+td.num,th.num{text-align:right;white-space:nowrap}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+.kpi .big{font-size:36px;color:var(--sea)}
+.fig{position:relative;min-height:240px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script src="data.js"></script>
+<script src="data2.js"></script>
+<script src="app.js"></script>
+<script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
+</body>
+</html>
