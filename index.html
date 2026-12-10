@@ -26,6 +26,10 @@
 --sea:light-dark(#0f6f78,#3fb6bf);--sea2:light-dark(#d7f0ee,#20454b);--sun:light-dark(#ffc93c,#ffcf55);--coral:light-dark(#ef5d4b,#ff7b69);
 --leaf:light-dark(#3c9a4b,#6cc97a);--line:light-dark(#ecdcae,#2e4f55);--ok:light-dark(#2f8f46,#69d185);--no:light-dark(#d4483a,#ff8577)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+@supports not (color: light-dark(#fff, #000)) {
+  :root{--bg:#fff6dc;--card:#ffffff;--ink:#173a40;--soft:#5b7276;--sea:#0f6f78;--sea2:#d7f0ee;--sun:#ffc93c;--coral:#ef5d4b;--leaf:#3c9a4b;--line:#ecdcae;--ok:#2f8f46;--no:#d4483a}
+  .chip.next{background:#fde7c2;color:#9a5b00}.opt.no{background:#ffe0dc}.feedback.good{background:#dff5e4}.feedback.try{background:#fff1c9}.wonderq{background:#fff3c4}
+}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,.big{font-family:"Baloo 2",Nunito,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
