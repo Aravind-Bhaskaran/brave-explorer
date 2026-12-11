@@ -210,7 +210,22 @@ window.APP_DATA = (function () {
         [3, 'Which is the BEST question for an archaeologist to ask about a pot?', ['Who used this pot and what for?', 'Is it pretty?', 'Is it mine?'], 0, 'Asking who and why helps us learn about how people lived.'],
         [3, 'Why are bones and stone found more often than clothes from long ago?', ['Hard things last longer; cloth rots away', 'People did not wear clothes', 'Clothes are hidden deeper'], 0, 'Soft materials rot over time, but bone and stone last thousands of years.'],
         [3, 'Odd one out:', ['Paintbrush for art', 'Trowel', 'Soft brush', 'Sieve'], 0, 'A trowel, brush and sieve are archaeology tools. The art paintbrush is not used for digging.'],
-        [3, 'What does an artefact tell us?', ['Clues about how people lived', 'The weather today', 'What we will eat tomorrow'], 0, 'Artefacts are evidence about life in the past.']
+        [3, 'What does an artefact tell us?', ['Clues about how people lived', 'The weather today', 'What we will eat tomorrow'], 0, 'Artefacts are evidence about life in the past.'],
+        [1, 'Where do archaeologists dig?', ['Places where people lived long ago', 'Only in sandpits', 'In the sea only'], 0, 'They choose places with clues about the past.'],
+        [1, 'A trowel is used to…', ['Scrape soil away carefully', 'Write letters', 'Cook food'], 0, 'A small trowel removes soil a little at a time.'],
+        [1, 'Old bones and pots found in the ground are…', ['Clues about the past', 'Rubbish to throw away', 'New things'], 0, 'They help us learn how people lived.'],
+        [1, 'Archaeologists put the things they find in…', ['Labelled bags and boxes', 'Their pockets', 'The bin'], 0, 'Labels record where each artefact was found.'],
+        [1, 'Why do archaeologists use a sieve?', ['To find tiny objects in the soil', 'To make soup', 'To catch fish'], 0, 'Small beads or seeds stay in the sieve.'],
+        [2, 'Which layer is the newest?', ['The top layer', 'The bottom layer', 'The middle layer'], 0, 'New layers are added on top.'],
+        [2, 'Why is it important to record WHERE an artefact was found?', ['It helps work out how old it is and how it was used', 'So it can be sold', 'It is not important'], 0, 'The position is part of the evidence.'],
+        [2, 'An archaeologist finds burnt seeds. What might this tell us?', ['What people grew or ate', 'What they watched on TV', 'Nothing'], 0, 'Seeds show what plants people used for food.'],
+        [2, 'Museums show artefacts so that…', ['Everyone can learn about the past', 'People can play with them', 'They can be thrown away'], 0, 'Museums look after evidence for everyone.'],
+        [2, 'What is a source in history?', ['Anything that gives information about the past', 'A kind of sauce', 'A modern toy'], 0, 'Objects, pictures, diaries and memories are sources.'],
+        [3, 'You find a coin and a plastic bottle in the same layer. What does that suggest?', ['The layer is quite recent, because plastic is modern', 'The coin is from the Stone Age', 'The bottle is very old'], 0, 'Plastic was invented recently, so the layer is not ancient.'],
+        [3, 'Which is the strongest evidence that people cooked in a place?', ['Ash, burnt bones and a fire pit', 'A nice view', 'Green grass'], 0, 'Several clues together make strong evidence.'],
+        [3, 'Is this always, sometimes or never true? "Deeper objects are older."', ['Sometimes true', 'Always true', 'Never true'], 0, 'Usually true, but digging, animals or floods can mix the layers.'],
+        [3, 'Odd one out:', ['A video game', 'A clay pot', 'A flint arrowhead', 'A bone needle'], 0, 'The others could be ancient artefacts.'],
+        [3, 'Why do archaeologists work as a team?', ['Each person is good at different jobs: digging, recording, studying', 'Because digging is boring', 'They do not'], 0, 'Teamwork makes sure no clue is missed.']
       ] },
 
     { id: 'stoneage', title: 'Stone Age life', sub: 'Tools, food, clothing, homes and cave art',
@@ -244,9 +259,54 @@ window.APP_DATA = (function () {
         [3, 'Which is the best "how" question about the Stone Age?', ['How did they make a fire without matches?', 'Did they exist?', 'Were they nice?'], 0, 'A "how" question helps us find out lots of new information.'],
         [3, 'How do we KNOW about Stone Age life if there was no writing?', ['From tools, bones, cave art and other artefacts', 'From their diaries', 'From old newspapers'], 0, 'Archaeologists study artefacts because Stone Age people could not write.'],
         [3, 'Odd one out:', ['Metal sword', 'Flint hand axe', 'Bone needle', 'Spear with a stone tip'], 0, 'Metal came much later. The others were Stone Age tools.'],
-        [3, 'A hut made of mammoth bones tells us that people...', ['Used every part of the animal', 'Did not like mammoths', 'Had lots of metal'], 0, 'Nothing was wasted: meat for food, skins for clothes, bones for homes and tools.']
+        [3, 'A hut made of mammoth bones tells us that people...', ['Used every part of the animal', 'Did not like mammoths', 'Had lots of metal'], 0, 'Nothing was wasted: meat for food, skins for clothes, bones for homes and tools.'],
+        [1, 'Stone Age people made fire to…', ['Keep warm, cook and stay safe', 'Charge phones', 'Make ice'], 0, 'Fire gave warmth, light, cooked food and scared animals away.'],
+        [1, 'Which of these did Stone Age people NOT have?', ['Cars', 'Fire', 'Stone tools'], 0, 'Cars were invented thousands of years later.'],
+        [1, 'Flint is a kind of…', ['Hard stone', 'Soft fruit', 'Animal fur'], 0, 'Flint is hard and breaks with sharp edges.'],
+        [1, 'People who hunt animals and collect plants are called…', ['Hunter-gatherers', 'Farmers', 'Builders'], 0, 'Hunter-gatherers moved around to find food.'],
+        [1, 'Cave paintings often showed…', ['Animals like horses and bison', 'Cars and houses', 'Robots'], 0, 'They painted the animals that mattered to them.'],
+        [2, 'Why did Stone Age people wear fur?', ['To keep warm in the cold Ice Age', 'Because it was fashionable', 'To swim faster'], 0, 'Thick furs protected them from the freezing cold.'],
+        [2, 'How did they get colours for cave paintings?', ['Crushed coloured earth (ochre) and charcoal', 'From paint shops', 'From felt-tip pens'], 0, 'Natural materials made red, yellow, brown and black.'],
+        [2, 'Which tool would scrape fat off an animal skin?', ['A flint scraper', 'A fishing net', 'A spoon'], 0, 'Scrapers cleaned skins so they could be used for clothes.'],
+        [2, 'Later in the Stone Age, people learned to…', ['Farm and stay in one place', 'Fly planes', 'Use computers'], 0, 'Farming meant people could build villages.'],
+        [2, 'What does "prehistoric" mean?', ['Before writing was invented', 'After the Romans', 'Last year'], 0, 'Pre means before: before written history.'],
+        [3, 'A cave has animal bones, ash and flint flakes inside. What can you infer?', ['People lived, cooked and made tools there', 'It was a shop', 'Nobody ever went there'], 0, 'Each clue tells part of the story: bones (food), ash (fire), flakes (tool making).'],
+        [3, 'Which question would an archaeologist ask about a hand axe?', ['How was it made and what was it used for?', 'Is it shiny?', 'How much does it cost today?'], 0, 'How and what-for questions teach us about people\'s lives.'],
+        [3, 'Is this always, sometimes or never true? "Stone Age people lived in caves."', ['Sometimes true', 'Always true', 'Never true'], 0, 'Some lived in caves, but many built huts from wood, skins or bones.'],
+        [3, 'Why might Stone Age people have lived near rivers?', ['Water to drink, fish to catch and animals to hunt', 'To go boating for fun', 'Rivers were warm'], 0, 'Rivers gave water and food.'],
+        [3, 'Compare: how is your home different from a Stone Age hut?', ['Mine has electricity, water taps and strong walls', 'They are exactly the same', 'Stone Age huts had TVs'], 0, 'Comparing then and now is a key history skill.']
       ] }
   ];
+
+  humanities.push({ id: 'historyskills', title: 'History detectives', sub: 'Timelines, sources, evidence, then and now',
+      status: 'class', when: 'All year',
+      story: [
+        'Historians are **detectives**. They find clues called **sources**: objects, photos, diaries, maps and people\'s memories.',
+        'A **timeline** puts events in order, from the **oldest** on the left to the **newest** on the right.',
+        '**Evidence** is a clue that shows something is true. More clues make **stronger** evidence.',
+        'We **compare** then and now: how were homes, toys, school and travel different long ago?',
+        'Good history detectives ask **questions**: Who? What? When? Where? Why? How do we know?'
+      ],
+      chant: ['Who and what and when and where,', 'Find the clues, take good care!', 'Oldest first along the line,', 'History detective, you\'re doing fine!'],
+      videos: [{ t: 'What is history? (for kids)', u: yt('what is history for kids KS1') }, { t: 'Timelines for kids', u: yt('timelines for kids KS1 history') }, { t: 'Then and now: toys long ago', u: yt('toys in the past for kids KS1 history') }],
+      wonder: ['How do we know what happened before cameras?', 'What would a timeline of your life look like?', 'What will children in 100 years think about our toys?'],
+      bank: [
+        [1, 'On a timeline, the OLDEST event goes…', ['At the start (left)', 'At the end (right)', 'In the middle'], 0, 'Timelines go from oldest to newest.'],
+        [1, 'Which is a source about the past?', ['An old photo', 'A wish for tomorrow', 'A cloud'], 0, 'Photos show what things looked like long ago.'],
+        [1, 'Which came FIRST?', ['Stone Age', 'Cars', 'Tablets'], 0, 'The Stone Age was thousands of years ago.'],
+        [1, '"Then and now" means comparing…', ['The past and the present', 'Two colours', 'Two numbers'], 0, 'We compare how things were with how they are.'],
+        [1, 'A diary written long ago can tell us…', ['What someone did and felt in the past', 'Tomorrow\'s weather', 'Nothing'], 0, 'Diaries are written sources.'],
+        [2, 'Put in order, oldest first: tablet, steam train, flint axe. Which is in the middle?', ['Steam train', 'Tablet', 'Flint axe'], 0, 'Flint axe (Stone Age), steam train (about 200 years ago), tablet (now).'],
+        [2, 'Toys long ago were often made of…', ['Wood, metal and cloth', 'Plastic and batteries', 'Glass screens'], 0, 'Plastic toys and electronics are quite new.'],
+        [2, 'Which is the best way to find out about school 50 years ago?', ['Ask a grandparent and look at old photos', 'Guess', 'Watch a cartoon'], 0, 'People who were there and photos are good sources.'],
+        [2, 'Evidence means…', ['A clue that shows something is true', 'A made-up story', 'A kind of game'], 0, 'Historians use evidence to check facts.'],
+        [2, 'How is travel different now from long ago?', ['Now we have cars, trains and planes; long ago people walked or rode horses', 'It is the same', 'Long ago people flew planes'], 0, 'Comparing then and now shows how life changed.'],
+        [3, 'Two sources disagree about a story. What should a history detective do?', ['Look for more sources to check', 'Pick the one you like', 'Give up'], 0, 'More evidence helps find the truth.'],
+        [3, 'Which question helps you learn MOST from an old toy?', ['What is it made of and how did children play with it?', 'Is it mine?', 'Is it boring?'], 0, 'How and what questions reveal a lot about the past.'],
+        [3, 'Is this always, sometimes or never true? "Older things are found deeper in the ground."', ['Sometimes true', 'Always true', 'Never true'], 0, 'Usually true, but layers can get mixed up.'],
+        [3, 'Odd one out (which is NOT a source)?', ['A guess with no clues', 'An old map', 'A museum object', 'A letter from long ago'], 0, 'Sources give real information; a guess does not.'],
+        [3, 'Why do we put events on a timeline?', ['To see the order and how long ago things happened', 'To make it colourful', 'To hide them'], 0, 'Timelines help us understand time.']
+      ] });
 
   /* ---------- SCIENCE ---------- */
   const science = [

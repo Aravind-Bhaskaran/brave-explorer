@@ -31,7 +31,7 @@ let db = null;
 function saveLocal() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }
 async function saveState() {
   saveLocal();
-  if (db) { try { await db.doc('app/state').set({ stars: S.stars, brave: S.brave, levels: S.levels, mission: S.mission, t: Date.now() }); } catch (e) {} }
+  if (db) { try { await db.doc('app/state').set({ stars: S.stars, brave: S.brave, levels: S.levels, mission: S.mission, trophies: S.trophies || {}, pathStep: S.pathStep || 0, daily: S.daily || {}, tourDone: !!S.tourDone, t: Date.now() }); } catch (e) {} }
 }
 async function logSession(rec) {
   rec.t = Date.now(); rec.day = todayKey(); rec.id = 's' + rec.t + Math.floor(Math.random() * 1000);
@@ -45,7 +45,7 @@ async function connectDB() {
     db = await CL.use('db');
     if (!db) return;
     const st = await db.doc('app/state').get();
-    if (st.exists) { const v = st.data(); S.stars = Math.max(S.stars, v.stars || 0); S.brave = Math.max(S.brave, v.brave || 0); S.levels = Object.assign({}, v.levels || {}, S.levels); S.mission = Object.assign({}, v.mission || {}, S.mission); }
+    if (st.exists) { const v = st.data(); S.stars = Math.max(S.stars, v.stars || 0); S.brave = Math.max(S.brave, v.brave || 0); S.levels = Object.assign({}, v.levels || {}, S.levels); S.mission = Object.assign({}, v.mission || {}, S.mission); S.trophies = Object.assign({}, v.trophies || {}, S.trophies || {}); S.pathStep = Math.max(S.pathStep || 0, v.pathStep || 0); S.daily = Object.assign({}, v.daily || {}, S.daily || {}); if (v.tourDone) S.tourDone = true; }
     const snap = await db.collection('sessions').orderBy('t').limit(1500).get();
     const seen = new Set(S.sessions.map(s => s.id));
     snap.docs.forEach(d => { const v = d.data(); if (!seen.has(v.id)) S.sessions.push(Object.assign({}, v)); });
@@ -585,6 +585,7 @@ function paneLearn(pane, subj, u) {
       ${playHTML(u.id)}
     </div>
     <div style="display:grid;gap:16px;align-content:start">
+      ${FACTS[u.id] ? factCardHTML(u.id) : ''}
       <div class="chant"><div class="row" style="justify-content:space-between"><h3>Chant along</h3><button class="btn sun" id="chantBtn">Play the beat</button></div>
         <div id="chantLines" style="margin-top:8px">${u.chant.map(l => `<p>${esc(l)}</p>`).join('')}</div><p class="small" style="opacity:.8;margin:8px 0 0">Clap and say each line when it lights up.</p></div>
       <div class="card"><h3>Watch on YouTube</h3><p class="small muted" style="margin:4px 0 10px">Opens in a new tab. Watch together with a grown-up.</p><div style="display:grid;gap:10px">${u.videos.map(v => `<a class="vid" href="${esc(v.u)}" target="_blank" rel="noopener"><span class="play"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 2 L14 8 L4 14Z" fill="#fff"/></svg></span>${esc(v.t)}</a>`).join('')}</div></div>
@@ -592,6 +593,7 @@ function paneLearn(pane, subj, u) {
       <button class="btn coral" id="toPractise" style="font-size:20px">I'm ready to practise →</button>
     </div></div>`;
   $('#readBtn').onclick = () => say(u.story.map(plain).join(' '));
+  bindFacts(pane);
   pane.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { pendingWonder = b.dataset.w; location.hash = 'wonder'; });
   $('#toPractise').onclick = () => main.querySelector('.seg button[data-t="practise"]').click();
   let playing = false, timer = null;
@@ -1044,6 +1046,10 @@ function viewGrown() {
     </ol>
     <p class="muted small">Talking points for ${esc(CFG.teacher || 'the teacher')}: ask which strategies they want practised at home, whether any screening will be repeated, and whether questions are being asked more often in class.</p>
   </section>
+  <section class="card" style="margin-top:16px"><h2>Move progress between devices</h2><p class="muted small">${db ? 'This version saves progress online. To bring in progress from the tablet site, copy it there and paste it here.' : 'This tablet version saves progress on this device only. To keep it online (so Claude can analyse it), copy it here and paste it into the Claude version.'}</p>
+    <div class="row"><button class="btn sun" id="copyProg">Copy my progress</button><span id="cpMsg" class="small"></span></div>
+    <textarea id="progIn" rows="2" style="margin-top:10px" placeholder="Paste progress here to bring it into this version"></textarea>
+    <div class="row" style="margin-top:6px"><button class="btn" id="importProg">Bring it in</button><span id="ipMsg" class="small"></span></div></section>
   <section class="card" style="margin-top:16px"><h2>Send the report to Claude</h2><p class="muted small">Progress on this device stays here. To get Claude's analysis, copy the report and paste it into a chat with Claude.</p><div class="row"><button class="btn sun" id="copyReport">Copy report</button><button class="btn ghost" id="replayTour">Replay the kids' tour</button><span id="repMsg" class="small"></span></div></section>
   <section class="card" style="margin-top:16px"><h2>Voice settings</h2>
     <p class="muted small">Choose how Professor Hoot sounds. ${TTS ? 'This version uses Claude voices.' : 'This uses the voices installed on this device. On an iPad you can add more natural ones: Settings → Accessibility → Spoken Content → Voices → English, then download a voice marked "Enhanced" or "Premium" (for example Serena, Ava or Daniel), and choose it here.'}</p>
@@ -1055,6 +1061,18 @@ function viewGrown() {
   <section class="card" style="margin-top:16px"><h2>Reset</h2><p class="muted small">Clears progress saved on this device only.</p><button class="btn ghost" id="resetLocal">Clear this device</button> <span id="rmsg" class="small"></span></section>`;
   bindWaiting();
   $('#copyReport').onclick = () => navigator.clipboard.writeText(reportText()).then(() => { $('#repMsg').textContent = 'Copied! Paste it into a chat with Claude.'; }).catch(() => { $('#repMsg').textContent = 'Could not copy on this device.'; });
+  $('#copyProg').onclick = () => { const data = { v: 1, sessions: S.sessions, trophies: S.trophies || {}, pathStep: S.pathStep || 0, stars: S.stars, brave: S.brave, replies: S.replies || {}, name: S.name || '' }; const code = 'BRAVE1:' + btoa(unescape(encodeURIComponent(JSON.stringify(data)))); navigator.clipboard.writeText(code).then(() => { $('#cpMsg').textContent = `Copied ${S.sessions.length} activities. Paste it into the other version's Grown-ups page.`; }).catch(() => { $('#progIn').value = code; $('#cpMsg').textContent = 'Could not copy automatically: the code is in the box below. Select it and copy it.'; }); };
+  $('#importProg').onclick = async () => {
+    const raw = $('#progIn').value.trim(); if (!raw.startsWith('BRAVE1:')) { $('#ipMsg').textContent = 'That does not look like a progress code.'; return; }
+    let d; try { d = JSON.parse(decodeURIComponent(escape(atob(raw.slice(7))))); } catch (e) { $('#ipMsg').textContent = 'Sorry, that code could not be read.'; return; }
+    const seen = new Set(S.sessions.map(x => x.id)); const add = (d.sessions || []).filter(x => x && x.id && !seen.has(x.id));
+    S.sessions = S.sessions.concat(add).sort((a, b) => a.t - b.t);
+    S.trophies = Object.assign({}, d.trophies || {}, S.trophies || {}); S.pathStep = Math.max(S.pathStep || 0, d.pathStep || 0);
+    S.stars = Math.max(S.stars, d.stars || 0); S.brave = Math.max(S.brave, d.brave || 0); S.replies = Object.assign({}, d.replies || {}, S.replies || {}); if (!S.name && d.name) S.name = d.name;
+    saveLocal(); await saveState(); refreshPills();
+    if (db) { $('#ipMsg').textContent = 'Saving online…'; for (const x of add) { try { await db.collection('sessions').doc(x.id).set(x); } catch (e) {} } }
+    $('#ipMsg').textContent = `Brought in ${add.length} new activities${db ? ' and saved them online' : ''}.`; $('#progIn').value = '';
+  };
   $('#replayTour').onclick = () => { S.tourDone = false; saveLocal(); location.hash = 'today'; };
   $('#vSel').onchange = e => { if (TTS) S.claudeVoice = e.target.value; else S.voiceName = e.target.value; saveLocal(); };
   $('#vRate').oninput = e => { S.rate = +e.target.value; $('#vRateV').textContent = S.rate; saveLocal(); };
@@ -1176,6 +1194,30 @@ function twmHTML() {
 }
 
 
+
+/* ---------- fun facts: "Did you know?" + a guessing question ---------- */
+const FACTS = window.FUN_FACTS || {};
+function factCardHTML(id, title = 'Did you know? 🤯') { return `<div class="card fact" data-fact="${esc(id)}"><div class="row" style="justify-content:space-between"><h3>${title}</h3><span class="row" style="gap:6px"><button class="btn ghost small f-hear" aria-label="Read the fun fact">🔊</button><button class="btn ghost small f-next">Another fact</button></span></div><div class="f-body"></div></div>`; }
+function bindFacts(root = main, pool = null, startAt = 0) {
+  root.querySelectorAll('.fact').forEach(card => {
+    const list = pool || FACTS[card.dataset.fact] || []; if (!list.length) { card.remove(); return; }
+    let k = startAt % list.length;
+    const show = () => {
+      const [fact, q, opts, ci] = list[k], order = shuffle(opts.map((o, i) => [o, i]));
+      card.querySelector('.f-body').innerHTML = `<p class="f-fact">${esc(fact)}</p><p style="margin:10px 0 6px"><b>Quick question:</b> ${esc(q)}</p><div class="row f-opts">${order.map(([o, i]) => `<button class="btn ghost" data-i="${i}">${esc(o)}</button>`).join('')}</div><p class="f-res small" style="min-height:20px;margin:6px 0 0"></p>`;
+      card.querySelectorAll('.f-opts button').forEach(b => b.onclick = () => {
+        const right = +b.dataset.i === ci; card.querySelectorAll('.f-opts button').forEach(x => { x.disabled = true; if (+x.dataset.i === ci) x.style.background = 'var(--ok)', x.style.color = '#fff'; });
+        if (right) { sfx.good(); addStars(1); card.querySelector('.f-res').innerHTML = '<b style="color:var(--leaf)">Yes! +1 star. You are a fact detective!</b>'; }
+        else { sfx.oops(); card.querySelector('.f-res').innerHTML = `<b>Good guess!</b> The answer is "${esc(opts[ci])}".`; }
+      });
+    };
+    card.querySelector('.f-hear').onclick = () => { const [fact, q] = list[k]; say(`Did you know? ${fact} Quick question: ${q}`); };
+    card.querySelector('.f-next').onclick = () => { k = (k + 1) % list.length; show(); };
+    show();
+  });
+}
+function focusFacts() { return ['basics', 'place', 'bonds', 'subtract', 'inverse', 'measure', 'shapes', 'tables', 'fractions', 'timemoney', 'memories', 'archaeology', 'stoneage', 'historyskills'].flatMap(id => FACTS[id] || []); }
+
 /* =================== TODAY · SUPERPOWERS · TROPHIES · TOUR =================== */
 const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 function seeded(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
@@ -1252,8 +1294,9 @@ function viewBasics() {
         <div class="story" style="margin-top:12px">${L.intro.map((s, k) => `<p data-n="${k + 1}">${rich(s)}</p>`).join('')}</div>
         <div class="example"><div class="emvis">${L.ex()}</div><p style="margin:8px 0 0;font-weight:700">${esc(L.exText)}</p></div>
         <button class="btn coral" id="bGo" style="font-size:21px;width:100%;margin-top:14px">I'm ready! Try 6 questions →</button></div>
-      <div>${superpowersCard()}</div>
+      <div style="display:grid;gap:16px;align-content:start">${factCardHTML('basics')}${superpowersCard()}</div>
     </div><div id="bQuiz" style="margin-top:16px"></div>`;
+  bindFacts(main);
   $('#bRead').onclick = () => say(L.intro.map(plain).join(' ') + ' For example: ' + L.exText);
   $('#bGo').onclick = () => { const box = $('#bQuiz'); box.scrollIntoView({ behavior: 'smooth' }); runQuiz(box, 'maths', { id: 'basics', title: 'Maths superpowers' }, 'path', { questions: basicsQuestions(L, tier), rebuild: () => basicsQuestions(L, tier), back: () => viewBasics(), onDone: (correct, total) => { if (correct >= Math.ceil(total * 0.8)) { S.pathStep = (S.pathStep || 0) + 1; saveState(); return `Superpower ${i + 1} unlocked! Tomorrow: "${BASICS[(i + 1) % BASICS.length].title}".`; } return 'Nearly there! Try this superpower again, or come back tomorrow.'; } }); };
 }
@@ -1266,19 +1309,19 @@ function lowestUnit(list) {
 }
 function todaysTasks() {
   const day = todayKey(); S.daily = S.daily || {};
-  if (S.daily[day]) return S.daily[day];
+  if (S.daily[day] && !S.daily[day].some(t => t.id === 'other' && t.subj !== 'humanities')) return S.daily[day];
   const rnd = seeded(day), dow = new Date().getDay();
   const mathsClass = D.maths.filter(u => u.status === 'class');
   const mPick = lowestUnit(mathsClass).slice(0, 3); const mu = mPick[Math.floor(rnd() * mPick.length)].u;
-  const otherSubj = dow % 2 ? 'english' : 'science';
-  const oList = SUBJ[otherSubj].units.filter(u => u.status === 'class'); const oPick = lowestUnit(oList.length ? oList : SUBJ[otherSubj].units).slice(0, 3); const ou = oPick[Math.floor(rnd() * oPick.length)].u;
-  const games = ['pattern', 'simon', 'missing', 'story', 'robot']; const game = games[Math.floor(rnd() * games.length)];
+  const otherSubj = 'humanities'; /* focus areas: maths + humanities every day */
+  const oList = SUBJ[otherSubj].units.filter(u => u.status === 'class'); const oPick = lowestUnit(oList.length ? oList : SUBJ[otherSubj].units).slice(0, 2); const ou = oPick[Math.floor(rnd() * oPick.length)].u;
+  const games = ['pattern', 'simon', 'missing', 'story', 'robot']; const game = games[Math.floor(rnd() * games.length)]; void dow;
   const { i, L } = basicsLesson();
   const tasks = [
     { id: 'basics', icon: L.icon, title: `Maths superpower: ${L.title}`, sub: `Lesson ${i + 1} of ${BASICS.length}`, go: '#basics' },
     { id: 'maths', icon: '🔢', title: `Practise: ${mu.title}`, sub: `Number Jungle · ${LV[suggestLevel(mu.id)].split(' (')[0]}`, unit: mu.id, subj: 'maths', go: `#maths-unit-${mu.id}` },
     { id: 'memory', icon: '🧠', title: `Brain game: ${GAMES[game].name}`, sub: GAMES[game].skill, game, go: '#games' },
-    { id: 'other', icon: otherSubj === 'english' ? '📖' : '🔬', title: `${otherSubj === 'english' ? 'Words' : 'Science'}: ${ou.title}`, sub: SUBJ[otherSubj].name, unit: ou.id, subj: otherSubj, go: `#${otherSubj}-unit-${ou.id}` },
+    { id: 'other', icon: '🦣', title: `History: ${ou.title}`, sub: `Time Cave · ${LV[suggestLevel(ou.id)].split(' (')[0]}`, unit: ou.id, subj: otherSubj, go: `#${otherSubj}-unit-${ou.id}` },
     { id: 'wonder', icon: '🦉', title: 'Answer a "Get ready for class" question', sub: 'Wonder Tree with Professor Hoot', go: '#wonder' }
   ];
   S.daily[day] = tasks; saveLocal(); return tasks;
@@ -1334,8 +1377,10 @@ function viewToday() {
     <div class="progress" aria-label="${doneN} of ${tasks.length} missions done"><i style="width:${Math.round(doneN / tasks.length * 100)}%"></i></div>
     <div class="tasks">${tasks.map((t, k) => { const d = taskDone(t); return `<button class="task ${d ? 'done' : ''}" data-k="${k}"><span class="t-ico" aria-hidden="true">${d ? '✅' : t.icon}</span><span class="t-txt"><b>${esc(t.title)}</b><span class="small muted">${esc(t.sub)}</span></span><span class="t-go">${d ? 'Done!' : 'Go →'}</span></button>`; }).join('')}</div>
   </section>
+  <div style="margin-top:14px">${factCardHTML('today', 'Fun fact of the day 🤯')}</div>
   <section class="card" style="margin-top:14px"><h3>My trophy shelf</h3>${shelf.length ? `<div class="shelf">${shelf.map(([d, tr]) => `<div class="cup"><span>${tr.e}</span><small>${new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}</small></div>`).join('')}</div>` : '<p class="muted">Finish all of today\'s missions to win your first gold trophy!</p>'}</section>`;
   if ($('#nmSave')) $('#nmSave').onclick = () => { const v = $('#nm').value.trim().slice(0, 20); if (v) { S.name = v; saveLocal(); render(); } };
+  { const pool = focusFacts(); bindFacts(main, pool, Math.floor(seeded(todayKey() + 'fact')() * pool.length)); }
   if ($('#hearReport')) $('#hearReport').onclick = () => say(`${niceDay(rep.day)}'s report! ${rep.trophy ? 'You won a ' + rep.trophy.name + '!' : ''} ${rep.praise.join(' ')} Today we will do: ${tasks.filter(t => !taskDone(t)).slice(0, 2).map(t => t.title).join(', and ')}.`);
   main.querySelectorAll('.task').forEach(b => b.onclick = () => { const t = tasks[+b.dataset.k]; if (t.unit) pendingStart = { unit: t.unit }; if (t.game) pendingGame = t.game; location.hash = t.go.slice(1); });
   if (!S.tourDone) setTimeout(startTour, 500);
