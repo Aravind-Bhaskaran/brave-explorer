@@ -1427,19 +1427,27 @@ function startTour() {
   if (document.querySelector('.tour')) return;
   let k = 0; const o = document.createElement('div'); o.className = 'tour'; document.body.appendChild(o);
   const show = () => {
+    if (!o.isConnected) return;
     const st = TOUR[k], el = st.sel ? document.querySelector(st.sel) : null;
-    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (el) el.scrollIntoView({ block: el.getBoundingClientRect().height > innerHeight * 0.5 ? 'start' : 'center' });
     setTimeout(() => {
       const r = el ? el.getBoundingClientRect() : null;
       o.innerHTML = `${r ? `<div class="spot" style="left:${r.left - 8}px;top:${r.top - 8}px;width:${r.width + 16}px;height:${r.height + 16}px"></div>` : '<div class="dim"></div>'}
-        <div class="tour-card" style="${r ? (r.top > innerHeight / 2 ? `bottom:${innerHeight - r.top + 20}px` : `top:${r.bottom + 20}px`) : 'top:30%'}">
+        <div class="tour-card" style="top:30%">
           <div class="owl">${owl(56)}<p style="margin:0;font-size:19px;font-weight:700">${esc(st.text)}</p></div>
           <div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn ghost" id="tSkip">Skip</button><span class="small muted">${k + 1} / ${TOUR.length}</span><button class="btn coral" id="tNext">${k === TOUR.length - 1 ? 'Start!' : 'Next →'}</button></div></div>`;
+      { const c = o.querySelector('.tour-card'), ch = c.offsetHeight, pad = 12; let top;
+        if (!r) top = (innerHeight - ch) / 2;
+        else if (innerHeight - r.bottom - 20 >= ch + pad) top = r.bottom + 20;
+        else if (r.top - 20 >= ch + pad) top = r.top - 20 - ch;
+        else top = innerHeight - ch - pad;
+        c.style.top = Math.max(pad, Math.min(top, innerHeight - ch - pad)) + 'px'; }
       say(st.text, { owl: k === 0 });
-      const end = () => { o.remove(); hush(); S.tourDone = true; saveLocal(); };
+      const end = () => { o.remove(); hush(); S.tourDone = true; saveLocal(); removeEventListener('resize', onRot); };
+      const onRot = () => show(); addEventListener('resize', onRot, { once: true });
       o.querySelector('#tSkip').onclick = end;
       o.querySelector('#tNext').onclick = () => { k++; if (k >= TOUR.length) end(); else show(); };
-    }, el ? 350 : 0);
+    }, el ? 120 : 0);
   };
   show();
 }
@@ -1452,8 +1460,7 @@ function reportText() {
 }
 
 /* =================== init =================== */
-$('#soundBtn').onclick = () => { S.sound = !S.sound; $('#soundBtn').textContent = S.sound ? 'Sound on' : 'Sound off';
-$('#helpBtn').onclick = () => { if (location.hash !== '#today' && location.hash !== '') { S.tourDone = false; saveLocal(); location.hash = 'today'; } else startTour(); }; $('#soundBtn').setAttribute('aria-pressed', S.sound); saveLocal(); };
+$('#soundBtn').onclick = () => { S.sound = !S.sound; $('#soundBtn').textContent = S.sound ? 'Sound on' : 'Sound off'; $('#soundBtn').setAttribute('aria-pressed', S.sound); saveLocal(); };
 $('#soundBtn').textContent = S.sound ? 'Sound on' : 'Sound off';
 $('#helpBtn').onclick = () => { if (location.hash !== '#today' && location.hash !== '') { S.tourDone = false; saveLocal(); location.hash = 'today'; } else startTour(); };
 refreshPills();
