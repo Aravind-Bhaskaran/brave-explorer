@@ -12,7 +12,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const LV = { easy: 'Focus (easy)', medium: 'Practice (medium)', hard: 'Challenge (hard)', brave: 'Brave', nod: 'Number of the day', bee: 'Spelling bee' };
+const LV = { easy: 'Focus (easy)', medium: 'Practice (medium)', hard: 'Challenge (hard)', brave: 'Brave', nod: 'Number of the day', bee: 'Spelling bee', path: 'Superpower' };
 const SUBJ = { maths: { name: 'Number Jungle', units: D.maths }, english: { name: 'Word Workshop', units: D.english }, science: { name: 'Science Lab', units: D.science }, humanities: { name: 'Time Cave', units: D.humanities }, ict: { name: 'Code Castle', units: D.ict } };
 const findUnit = id => { for (const k in SUBJ) { const u = SUBJ[k].units.find(x => x.id === id); if (u) return { subj: k, unit: u }; } return null; };
 /* numeric options: answer + plausible distractors, unique, non-negative */
@@ -38,6 +38,7 @@ async function logSession(rec) {
   S.sessions.push(rec); if (S.sessions.length > 1500) S.sessions = S.sessions.slice(-1500);
   saveLocal();
   if (db) { try { await db.collection('sessions').doc(rec.id).set(rec); } catch (e) {} }
+  try { afterActivity(); } catch (e) {}
 }
 async function connectDB() {
   try {
@@ -483,18 +484,21 @@ function buildQuiz(subj, unit, level, count = 8) {
 /* =================== router =================== */
 let gateOpen = false;
 let stopAll = () => {};
-function setTab(v) { document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v)); }
+function setTab(v) { const map = { home: 'today', today: 'today', memory: 'games', games: 'games', wonder: 'wonder', grownups: 'grownups', basics: 'learn', learn: 'learn' }; const t = map[v] || (SUBJ[v] ? 'learn' : 'today'); document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === t)); }
 function render() {
   stopAll(); stopAll = () => {}; hush();
-  const h = (location.hash || '#home').slice(1);
+  document.querySelectorAll('.tour,.modal').forEach(x => x.remove());
+  const h = (location.hash || '#today').slice(1);
   const [v, id] = h.split('-unit-');
   if (id) { const f = findUnit(id); if (f) { setTab(f.subj); return viewUnit(f.subj, f.unit); } }
   setTab(v);
   if (SUBJ[v]) return viewSubject(v);
-  if (v === 'memory') return viewMemory();
+  if (v === 'memory' || v === 'games') return viewMemory();
   if (v === 'wonder') return viewWonder();
   if (v === 'grownups') return viewGrown();
-  setTab('home'); return viewHome();
+  if (v === 'learn') return viewLearn();
+  if (v === 'basics') return viewBasics();
+  return viewToday();
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
@@ -570,6 +574,7 @@ function viewUnit(subj, u, tab = 'learn') {
   const pane = $('#pane');
   const go = t => { stopAll(); stopAll = () => {}; hush(); main.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); if (t === 'learn') paneLearn(pane, subj, u); else if (t === 'practise') paneLevels(pane, subj, u); else paneBrave(pane, subj, u); };
   main.querySelectorAll('.seg button').forEach(b => b.onclick = () => go(b.dataset.t));
+  if (pendingStart && pendingStart.unit === u.id) { pendingStart = null; go('practise'); runQuiz(pane, subj, u, suggestLevel(u.id)); return; }
   go(tab);
 }
 function paneLearn(pane, subj, u) {
@@ -694,11 +699,12 @@ function runQuiz(pane, subj, u, level, opts = {}) {
     markMission('quiz'); addBrave(1); saveState();
     const pass = correct >= Math.ceil(total * 0.8);
     if (pass) { sfx.fanfare(); confetti(); }
+    const doneMsg = opts.onDone ? opts.onDone(correct, total) : '';
     const nextL = level === 'easy' ? 'medium' : level === 'medium' ? 'hard' : null;
     pane.innerHTML = `<div class="qwrap card" style="text-align:center"><div style="display:flex;justify-content:center">${owl(96)}</div>
       <h2>${pass ? 'Amazing work!' : correct >= total / 2 ? 'Well done, brave explorer!' : 'You were brave to try!'}</h2>
       <p class="big" style="font-size:44px;color:var(--sea)">${'★'.repeat(correct)}<span style="opacity:.25">${'★'.repeat(total - correct)}</span></p>
-      <p style="font-size:19px">${correct} out of ${total} right first time.</p>
+      <p style="font-size:19px">${correct} out of ${total} right first time.</p>${doneMsg ? `<p class="big" style="font-size:22px;color:var(--leaf)">${esc(doneMsg)}</p>` : ''}<p><a class="btn sun" href="#today">Back to today's missions</a></p>
       <p class="muted">${pass && nextL ? `You are ready for <b>${LV[nextL]}</b>!` : pass ? 'You beat the hardest level!' : 'Practise this level again, or go back and learn with the story and chant.'}</p>
       <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" id="again">Play again</button>${pass && nextL ? `<button class="btn coral" id="up">Try ${LV[nextL]}</button>` : ''}<button class="btn ghost" id="back">Choose level</button></div></div>`;
     $('#again').onclick = () => runQuiz(pane, subj, u, level, opts.questions ? { questions: opts.rebuild() } : {});
@@ -762,9 +768,10 @@ const GAMES = {
 };
 function memBest(g) { const ss = S.sessions.filter(s => s.kind === 'memory' && s.game === g); return ss.length ? Math.max(...ss.map(s => s.score)) : 0; }
 function viewMemory() {
-  main.innerHTML = `<h1>Memory Gym</h1><p class="muted" style="font-size:18px">Short brain workouts. Do one each day to make your memory muscles stronger!</p>
+  main.innerHTML = `<h1>Brain games</h1><p class="muted" style="font-size:18px">Short brain workouts. Play one each day to make your memory muscles super strong!</p>
   <div class="grid" style="margin-top:14px">${Object.entries(GAMES).map(([k, g]) => `<button class="card unit" data-g="${k}"><span class="chip">${g.skill}</span><h3>${g.name}</h3><span class="muted small">${g.blurb}</span><span class="small"><b>Best: ${memBest(k)}</b></span></button>`).join('')}</div><div id="game" style="margin-top:18px"></div>`;
   main.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { stopAll(); stopAll = () => {}; const k = b.dataset.g; ({ pattern: gamePattern, simon: gameSimon, missing: gameMissing, story: gameStory, robot: robotCoder })[k]($('#game')); $('#game').scrollIntoView({ behavior: 'smooth' }); });
+  if (pendingGame) { const g = pendingGame; pendingGame = null; const b = main.querySelector(`[data-g="${g}"]`); if (b) b.click(); }
 }
 async function endGame(box, game, score, unit) {
   await logSession({ kind: 'memory', game, score }); markMission('memory'); addStars(Math.min(score, 5)); saveState(); sfx.fanfare(); if (score >= memBest(game)) confetti();
@@ -1037,6 +1044,7 @@ function viewGrown() {
     </ol>
     <p class="muted small">Talking points for ${esc(CFG.teacher || 'the teacher')}: ask which strategies they want practised at home, whether any screening will be repeated, and whether questions are being asked more often in class.</p>
   </section>
+  <section class="card" style="margin-top:16px"><h2>Send the report to Claude</h2><p class="muted small">Progress on this device stays here. To get Claude's analysis, copy the report and paste it into a chat with Claude.</p><div class="row"><button class="btn sun" id="copyReport">Copy report</button><button class="btn ghost" id="replayTour">Replay the kids' tour</button><span id="repMsg" class="small"></span></div></section>
   <section class="card" style="margin-top:16px"><h2>Voice settings</h2>
     <p class="muted small">Choose how Professor Hoot sounds. ${TTS ? 'This version uses Claude voices.' : 'This uses the voices installed on this device. On an iPad you can add more natural ones: Settings → Accessibility → Spoken Content → Voices → English, then download a voice marked "Enhanced" or "Premium" (for example Serena, Ava or Daniel), and choose it here.'}</p>
     <div class="row" style="margin-top:8px"><label for="vSel"><b>Voice</b></label>
@@ -1046,6 +1054,8 @@ function viewGrown() {
   </section>
   <section class="card" style="margin-top:16px"><h2>Reset</h2><p class="muted small">Clears progress saved on this device only.</p><button class="btn ghost" id="resetLocal">Clear this device</button> <span id="rmsg" class="small"></span></section>`;
   bindWaiting();
+  $('#copyReport').onclick = () => navigator.clipboard.writeText(reportText()).then(() => { $('#repMsg').textContent = 'Copied! Paste it into a chat with Claude.'; }).catch(() => { $('#repMsg').textContent = 'Could not copy on this device.'; });
+  $('#replayTour').onclick = () => { S.tourDone = false; saveLocal(); location.hash = 'today'; };
   $('#vSel').onchange = e => { if (TTS) S.claudeVoice = e.target.value; else S.voiceName = e.target.value; saveLocal(); };
   $('#vRate').oninput = e => { S.rate = +e.target.value; $('#vRateV').textContent = S.rate; saveLocal(); };
   $('#vTest').onclick = () => say('Hello! I am Professor Hoot. Why is the sky blue? Sunlight is made of all the colours of the rainbow! Your turn to think: why does the sky look black at night?');
@@ -1165,9 +1175,242 @@ function twmHTML() {
   return `<div class="scroll"><table class="stack"><thead><tr><th>Thinking skill</th><th>What it means</th><th class="num">Answered</th><th class="num">Right first time</th></tr></thead><tbody>${keys.map(k => { const a = agg[k]; return `<tr><td><b>${k}</b></td><td>${esc(TWM_INFO[k] || 'asking good questions')}</td><td class="num">${a ? a[1] : 0}</td><td class="num">${a ? Math.round(100 * a[0] / a[1]) + '%' : '–'}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
+
+/* =================== TODAY · SUPERPOWERS · TROPHIES · TOUR =================== */
+const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function seeded(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
+const emo = (n, e, cls = '') => Array.from({ length: n }, () => `<span class="em ${cls}">${e}</span>`).join('');
+const grp = (n, e) => `<span class="grp">${emo(n, e)}</span>`;
+let pendingStart = null, pendingGame = null;
+
+/* ---------- Maths Superpowers: the five operations, from the very beginning ---------- */
+const POWERS = {
+  add: { name: 'Adding', sym: '+', col: '#3c9a4b', idea: 'put together', words: 'altogether, total, sum, plus, more' },
+  sub: { name: 'Subtracting', sym: '−', col: '#ef5d4b', idea: 'take away or find the difference', words: 'left, take away, fewer, difference, minus' },
+  mul: { name: 'Multiplying', sym: '×', col: '#0f6f78', idea: 'equal groups added again and again', words: 'groups of, lots of, each, times, rows' },
+  div: { name: 'Dividing', sym: '÷', col: '#7a4fb5', idea: 'share equally or make equal groups', words: 'share, each, equally, groups of, split' },
+  frac: { name: 'Fractions', sym: '½', col: '#c98a00', idea: 'equal parts of a whole', words: 'half, quarter, equal parts, whole' }
+};
+function superpowersCard() {
+  const row = (k, pic, sum) => { const p = POWERS[k]; return `<div class="sp" style="border-color:${p.col}"><div class="sp-h" style="background:${p.col}"><span class="sp-sym">${p.sym}</span><b>${p.name}</b></div><div class="sp-b"><div class="sp-pic">${pic}</div><div><b>${sum}</b><br><span class="small muted">It means: ${p.idea}.</span><br><span class="small">Story words: <i>${p.words}</i></span></div></div></div>`; };
+  return `<div class="card"><h2>The five maths superpowers</h2><p class="muted">Same apples, five different jobs! Each superpower changes the apples in its own way.</p>
+    <div class="sps">
+      ${row('add', `${grp(3, '🍎')} + ${grp(2, '🍎')}`, '3 + 2 = 5')}
+      ${row('sub', `${emo(3, '🍎')}${emo(2, '🍎', 'gone')}`, '5 − 2 = 3')}
+      ${row('mul', `${grp(2, '🍎')}${grp(2, '🍎')}${grp(2, '🍎')}`, '3 groups of 2: 3 × 2 = 6')}
+      ${row('div', `${grp(3, '🍎')}${grp(3, '🍎')}`, '6 shared between 2: 6 ÷ 2 = 3 each')}
+      ${row('frac', `${grp(3, '🍎')}<span class="half-line"></span>${grp(3, '🍎')}`, 'Half of 6 is 3: ½ of 6 = 3')}
+    </div>
+    <p class="small muted" style="margin-top:8px">Secret link: subtracting undoes adding, dividing undoes multiplying, and finding a half is the same as dividing by 2!</p></div>`;
+}
+const BASICS = [
+  { key: 'add', title: 'Adding means putting together', icon: '➕', intro: ['When we **add**, we put groups **together** to make a bigger group.', 'The sign is **+** (plus). The answer is called the **total** or **sum**.', 'Story words: **altogether**, **in total**, **how many now**.'], ex: () => `${grp(3, '🍎')} <b class="op">+</b> ${grp(2, '🍎')} <b class="op">=</b> ${grp(5, '🍎')}`, exText: '3 apples and 2 more apples make 5 apples altogether.',
+    gen: t => { const a = ri(1, t > 1 ? 9 : 5), b = ri(1, t > 1 ? 9 : 4), e = pick(['🍎', '⭐', '🐟', '🚗']); return { q: `How many altogether? ${a} + ${b}`, vis: `<div class="emvis">${grp(a, e)} <b class="op">+</b> ${grp(b, e)}</div>`, ans: a + b, opts: numOpts(a + b, [a + b + 1, a + b - 1, Math.abs(a - b)]), why: `Put them together: ${a} + ${b} = ${a + b}.` }; } },
+  { key: 'add', title: 'Adding by counting on', icon: '🦘', intro: ['A quick way to add: start with the **bigger number** in your head.', 'Then **count on** the smaller number, one jump at a time.', 'For 8 + 3, say "8" then count on: 9, 10, **11**.'], ex: () => `<div class="jumps">8 <span>→9</span><span>→10</span><span>→11</span></div>`, exText: 'Start at 8, jump 3 times: 9, 10, 11. So 8 + 3 = 11.',
+    gen: t => { const a = ri(t > 1 ? 15 : 5, t > 1 ? 60 : 15), b = ri(2, t > 1 ? 9 : 5); return { q: `Start at ${a} and count on ${b}. Where do you land?`, vis: V.seq([a, ...Array.from({ length: b - 1 }, () => '·'), '?']), ans: a + b, opts: numOpts(a + b, [a + b - 1, a + b + 1, a + b + 10]), why: `${a} + ${b} = ${a + b}.` }; } },
+  { key: 'sub', title: 'Subtracting means taking away', icon: '➖', intro: ['When we **subtract**, we **take some away**, so the group gets **smaller**.', 'The sign is **−** (minus).', 'Story words: **left**, **eaten**, **flew away**, **how many are left**.'], ex: () => `${emo(3, '🍪')}${emo(2, '🍪', 'gone')} <b class="op">→</b> ${grp(3, '🍪')}`, exText: '5 cookies, 2 are eaten. 5 − 2 = 3 cookies left.',
+    gen: t => { const a = ri(4, t > 1 ? 15 : 9), b = ri(1, a - 1); return { q: `There are ${a} cookies. ${b} are eaten. How many are left?`, vis: `<div class="emvis">${emo(a - b, '🍪')}${emo(b, '🍪', 'gone')}</div>`, ans: a - b, opts: numOpts(a - b, [a + b, a - b + 1, a - b - 1]), why: `Take away: ${a} − ${b} = ${a - b}.` }; } },
+  { key: 'sub', title: 'Subtracting can find the difference', icon: '⚖️', intro: ['Subtracting also tells us **how many more** one group has than another.', 'Line the groups up and count the **extra** ones. That is the **difference**.', 'Story words: **how many more**, **how many fewer**, **difference**.'], ex: () => `<div class="rows"><div>${emo(6, '🐟')}</div><div>${emo(4, '🐠')}</div></div>`, exText: '6 fish and 4 fish: the difference is 6 − 4 = 2.',
+    gen: t => { const a = ri(4, t > 1 ? 12 : 8), b = ri(1, a - 1); return { q: `Row 1 has ${a} fish. Row 2 has ${b}. How many MORE fish are in row 1?`, vis: `<div class="rows"><div>${emo(a, '🐟')}</div><div>${emo(b, '🐠')}</div></div>`, ans: a - b, opts: numOpts(a - b, [a + b, a, b]), why: `The difference: ${a} − ${b} = ${a - b}.` }; } },
+  { key: 'mix1', title: 'Add or subtract? Be a detective!', icon: '🕵️', intro: ['Read the story and look for **clue words**.', '**Altogether, in total, more arrive** → usually **add**.', '**Left, flew away, how many more, difference** → usually **subtract**.'], ex: () => `<div class="clue"><span style="background:#bfe9c7">altogether ➕</span><span style="background:#ffb4a8">left ➖</span></div>`, exText: '"5 birds, 2 fly away. How many are left?" → subtract: 5 − 2 = 3.',
+    gen: () => { const c = pick([['There are 6 ducks. 3 more ducks arrive. How many ducks altogether?', 'Add +'], ['Mia has 9 stickers. She gives away 4. How many are left?', 'Subtract −'], ['Tom has 7 cars and Leo has 3. How many more does Tom have?', 'Subtract −'], ['A box has 5 red pens and 4 blue pens. How many pens in total?', 'Add +'], ['10 balloons, 2 pop. How many balloons are left?', 'Subtract −'], ['Sam read 8 pages, then 6 more. How many pages altogether?', 'Add +']]); return { q: `Which superpower? "${c[0]}"`, ans: c[1], opts: ['Add +', 'Subtract −'], why: c[1].startsWith('Add') ? 'Clue words like "altogether", "more arrive" and "in total" mean putting together.' : 'Clue words like "left", "gives away" and "how many more" mean subtracting.' }; } },
+  { key: 'mul', title: 'Multiplying means equal groups', icon: '✖️', intro: ['**Multiplying** is a fast way to add **equal groups**.', '3 bags with 2 apples each: 2 + 2 + 2 = 6, or **3 × 2 = 6**.', 'The sign is **×** (times). Story words: **groups of**, **each**, **lots of**.'], ex: () => `${grp(2, '🍎')}${grp(2, '🍎')}${grp(2, '🍎')} <b class="op">=</b> 3 × 2 = 6`, exText: '3 groups of 2 apples: 3 × 2 = 6.',
+    gen: t => { const g = ri(2, t > 1 ? 5 : 4), n = pick(t > 1 ? [2, 5, 10] : [2, 3, 5]), e = pick(['🍎', '🧦', '🍪', '⭐']); return { q: `${g} bags with ${n} in each. How many altogether?`, vis: `<div class="emvis">${Array.from({ length: g }, () => grp(Math.min(n, 10), e)).join('')}</div>`, ans: g * n, opts: numOpts(g * n, [g + n, g * n + n, g * n - n]), why: `${Array(g).fill(n).join(' + ')} = ${g * n}, so ${g} × ${n} = ${g * n}.` }; } },
+  { key: 'mul', title: 'Multiplying with arrays', icon: '🔲', intro: ['An **array** is objects in neat **rows** and **columns**, like eggs in a box.', '2 rows of 4 = **2 × 4 = 8**.', 'Turn it round: 4 rows of 2 is still **8**. Multiplying works both ways!'], ex: () => V.array(2, 4), exText: '2 rows of 4 dots = 8 dots.',
+    gen: t => { const r = ri(2, t > 1 ? 5 : 3), c = ri(2, t > 1 ? 6 : 5); return { q: `How many dots? (${r} rows of ${c})`, vis: V.array(r, c), ans: r * c, opts: numOpts(r * c, [r + c, r * c + 1, r * c - c]), why: `${r} × ${c} = ${r * c}.` }; } },
+  { key: 'div', title: 'Dividing means sharing equally', icon: '➗', intro: ['When we **divide**, we **share** things so everyone gets the **same**.', '6 sweets shared between 2 friends: **6 ÷ 2 = 3** each.', 'The sign is **÷**. Story words: **share**, **equally**, **each**.'], ex: () => `${emo(6, '🍬')} <b class="op">→</b> ${grp(3, '🍬')}${grp(3, '🍬')}`, exText: '6 sweets shared equally between 2: 3 each.',
+    gen: t => { const g = ri(2, t > 1 ? 5 : 3), each = ri(2, t > 1 ? 6 : 4), T = g * each; return { q: `Share ${T} sweets equally between ${g} friends. How many each?`, vis: `<div class="emvis">${emo(T, '🍬')}</div><div class="emvis">${Array.from({ length: g }, () => '<span class="plate">🍽️</span>').join('')}</div>`, ans: each, opts: numOpts(each, [T - g, each + 1, g]), why: `${T} ÷ ${g} = ${each}, because ${g} × ${each} = ${T}.` }; } },
+  { key: 'div', title: 'Dividing can make equal groups', icon: '🧦', intro: ['Dividing also tells us **how many groups** we can make.', '10 socks in pairs (groups of 2): **10 ÷ 2 = 5 pairs**.', 'Count how many times the group fits!'], ex: () => `${grp(2, '🧦')}${grp(2, '🧦')}${grp(2, '🧦')}${grp(2, '🧦')}${grp(2, '🧦')}`, exText: '10 socks make 5 pairs.',
+    gen: t => { const size = pick(t > 1 ? [2, 5, 10] : [2, 3]), k = ri(2, t > 1 ? 6 : 4), T = size * k; return { q: `${T} socks. Put them in groups of ${size}. How many groups?`, vis: `<div class="emvis">${emo(T, '🧦')}</div>`, ans: k, opts: numOpts(k, [T - size, k + 1, size]), why: `${T} ÷ ${size} = ${k} groups.` }; } },
+  { key: 'mix2', title: 'Multiply or divide?', icon: '🕵️', intro: ['**Groups of, each bag has, rows of** and you want the **total** → **multiply**.', '**Share, split equally, how many each, how many groups** → **divide**.', 'They are opposites: 3 × 4 = 12, so 12 ÷ 4 = 3.'], ex: () => `<div class="clue"><span style="background:#bfe0e3">groups of ✖️</span><span style="background:#e2d4f5">share ➗</span></div>`, exText: '"4 boxes with 5 pens each" → 4 × 5 = 20. "20 pens shared by 4" → 20 ÷ 4 = 5.',
+    gen: () => { const c = pick([['There are 4 plates with 3 cakes on each. How many cakes?', 'Multiply ×'], ['12 crayons are shared equally between 3 children. How many each?', 'Divide ÷'], ['5 cars each have 4 wheels. How many wheels?', 'Multiply ×'], ['20 children make teams of 5. How many teams?', 'Divide ÷'], ['3 rows of 6 chairs. How many chairs?', 'Multiply ×'], ['A pizza has 8 slices for 2 people to share equally. How many each?', 'Divide ÷']]); return { q: `Which superpower? "${c[0]}"`, ans: c[1], opts: ['Multiply ×', 'Divide ÷'], why: c[1].startsWith('Multiply') ? 'Equal groups and you want the total: multiply.' : 'Sharing equally or making groups: divide.' }; } },
+  { key: 'frac', title: 'Fractions: halves', icon: '🍕', intro: ['A **fraction** is an **equal part** of a whole.', 'A **half** (**½**) is one of **2 equal parts**.', 'The parts must be the **same size**, or it is not fair!'], ex: () => V.frac('circle', 2, 1), exText: 'One of 2 equal parts is shaded: that is one half.',
+    gen: t => { if (Math.random() < 0.5) { const eq = Math.random() < 0.6; return { q: 'Is this cut into two fair halves?', vis: V.frac('rect', 2, 1, eq), ans: eq ? 'Yes, equal parts' : 'No, not equal', opts: ['Yes, equal parts', 'No, not equal'], why: eq ? 'Both parts are the same size.' : 'One part is bigger, so they are not halves.' }; } const n = ri(1, t > 1 ? 10 : 5) * 2; return { q: `What is half of ${n}?`, vis: `<div class="emvis">${grp(n / 2, '🍓')}<span class="half-line"></span>${grp(n / 2, '🍓')}</div>`, ans: n / 2, opts: numOpts(n / 2, [n, n / 2 + 1, n - 2]), why: `Split ${n} into 2 equal groups: ${n / 2} each.` }; } },
+  { key: 'frac', title: 'Fractions: quarters', icon: '🍰', intro: ['A **quarter** (**¼**) is one of **4 equal parts**.', '**Two quarters** make **one half**. **Four quarters** make a **whole**.', '**Three quarters** (**¾**) is 3 of the 4 parts.'], ex: () => V.frac('circle', 4, 1), exText: 'One of 4 equal parts is shaded: one quarter.',
+    gen: t => { if (Math.random() < 0.5) { const c = pick([[4, 1, '¼'], [4, 3, '¾'], [2, 1, '½']]); return { q: 'What fraction is shaded?', vis: V.frac(pick(['circle', 'rect']), c[0], c[1]), ans: c[2], opts: ['½', '¼', '¾'], why: `${c[1]} of ${c[0]} equal parts are shaded.` }; } const n = pick(t > 1 ? [8, 12, 16, 20] : [4, 8]); return { q: `What is a quarter of ${n}?`, vis: `<div class="emvis">${Array.from({ length: 4 }, () => grp(n / 4, '🍇')).join('')}</div>`, ans: n / 4, opts: numOpts(n / 4, [n / 2, n / 4 + 1, n - 4]), why: `Share ${n} into 4 equal groups: ${n / 4} each.` }; } },
+  { key: 'frac', title: 'Fractions and dividing are friends', icon: '🤝', intro: ['Finding **half** is the same as **dividing by 2**: half of 8 = 8 ÷ 2 = **4**.', 'Finding a **quarter** is the same as **dividing by 4**: ¼ of 8 = 8 ÷ 4 = **2**.', 'So fractions and sharing are best friends!'], ex: () => `<div class="emvis">${grp(4, '🍪')}<span class="half-line"></span>${grp(4, '🍪')}</div>`, exText: 'Half of 8 cookies = 8 ÷ 2 = 4 cookies.',
+    gen: t => { if (Math.random() < 0.5) { const n = ri(2, t > 1 ? 10 : 6) * 2; return { q: `Half of ${n} is the same as ${n} ÷ ?`, ans: 2, opts: ['2', '4', String(n)], why: `Half means 2 equal parts, so we divide by 2: ${n} ÷ 2 = ${n / 2}.` }; } const n = pick([4, 8, 12, 16, 20]); return { q: `¼ of ${n} = ${n} ÷ 4 = ?`, ans: n / 4, opts: numOpts(n / 4, [n / 2, n - 4, n / 4 + 1]), why: `${n} ÷ 4 = ${n / 4}.` }; } },
+  { key: 'mix3', title: 'Which superpower? All five!', icon: '🦸', intro: ['Now you know all **five superpowers**: + − × ÷ and fractions.', 'Read the story, find the **clue words**, then choose.', 'Use your notebook to draw the story if it helps!'], ex: () => '<div class="clue"><span style="background:#bfe9c7">+</span><span style="background:#ffb4a8">−</span><span style="background:#bfe0e3">×</span><span style="background:#e2d4f5">÷</span><span style="background:#ffe08a">½</span></div>', exText: 'Every story has clue words that tell you which superpower to use.',
+    gen: () => { const c = pick([['There are 7 red balls and 5 blue balls. How many altogether?', 'Add +'], ['14 birds sit on a wire. 6 fly away. How many are left?', 'Subtract −'], ['There are 3 nests with 4 eggs in each. How many eggs?', 'Multiply ×'], ['15 sweets shared equally between 3 children. How many each?', 'Divide ÷'], ['Mum cuts a sandwich into 2 equal parts. What is each part called?', 'Fraction ½'], ['Leo has 12 marbles and Sam has 8. How many more does Leo have?', 'Subtract −'], ['Each spider has 8 legs. How many legs do 2 spiders have?', 'Multiply ×'], ['Half the 10 children wear hats. How many wear hats?', 'Fraction ½']]); return { q: `Which superpower? "${c[0]}"`, ans: c[1], opts: ['Add +', 'Subtract −', 'Multiply ×', 'Divide ÷', 'Fraction ½'], why: { 'Add +': 'Putting groups together.', 'Subtract −': 'Taking away or finding the difference.', 'Multiply ×': 'Equal groups, and you want the total.', 'Divide ÷': 'Sharing equally.', 'Fraction ½': 'Equal parts of a whole.' }[c[1]] }; } },
+  { key: 'mix4', title: 'Superhero mixed challenge', icon: '🏆', intro: ['Time to use **all your superpowers** in one challenge!', 'Work out each question in your **notebook** first.', 'Check your answer using the **opposite** superpower.'], ex: () => '<div class="clue"><span style="background:#ffe08a">🦸 You can do it!</span></div>', exText: 'Mix of adding, subtracting, multiplying, dividing and fractions.',
+    gen: t => BASICS[pick([0, 2, 3, 5, 6, 7, 8, 10, 11])].gen(t) }
+];
+function basicsTier() { return Math.floor((S.pathStep || 0) / BASICS.length) + 1; }
+function basicsLesson() { const i = (S.pathStep || 0) % BASICS.length; return { i, L: BASICS[i], tier: basicsTier() }; }
+function basicsQuestions(L, tier) {
+  const out = [], seen = new Set(); let g = 0;
+  while (out.length < 6 && g++ < 80) { const q = L.gen(tier); const k = q.q + q.ans; if (seen.has(k)) continue; seen.add(k); q.ans = String(q.ans); q.opts = shuffle(q.opts.map(String)); if (!q.opts.includes(q.ans)) q.opts[0] = q.ans; out.push(q); }
+  return out;
+}
+function viewBasics() {
+  const { i, L, tier } = basicsLesson();
+  setTab('learn');
+  main.innerHTML = `<a href="#today" class="small">← Today</a>
+    <div class="lesson-hero"><div class="big-ico" aria-hidden="true">${L.icon}</div><div><span class="chip">Maths superpower ${i + 1} of ${BASICS.length}${tier > 1 ? ' · Level ' + tier : ''}</span><h1 style="margin-top:6px">${esc(L.title)}</h1></div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));margin-top:12px">
+      <div class="card"><div class="row" style="justify-content:space-between"><h2>Let's learn</h2><button class="btn sun" id="bRead">🔊 Read it to me</button></div>
+        <div class="story" style="margin-top:12px">${L.intro.map((s, k) => `<p data-n="${k + 1}">${rich(s)}</p>`).join('')}</div>
+        <div class="example"><div class="emvis">${L.ex()}</div><p style="margin:8px 0 0;font-weight:700">${esc(L.exText)}</p></div>
+        <button class="btn coral" id="bGo" style="font-size:21px;width:100%;margin-top:14px">I'm ready! Try 6 questions →</button></div>
+      <div>${superpowersCard()}</div>
+    </div><div id="bQuiz" style="margin-top:16px"></div>`;
+  $('#bRead').onclick = () => say(L.intro.map(plain).join(' ') + ' For example: ' + L.exText);
+  $('#bGo').onclick = () => { const box = $('#bQuiz'); box.scrollIntoView({ behavior: 'smooth' }); runQuiz(box, 'maths', { id: 'basics', title: 'Maths superpowers' }, 'path', { questions: basicsQuestions(L, tier), rebuild: () => basicsQuestions(L, tier), back: () => viewBasics(), onDone: (correct, total) => { if (correct >= Math.ceil(total * 0.8)) { S.pathStep = (S.pathStep || 0) + 1; saveState(); return `Superpower ${i + 1} unlocked! Tomorrow: "${BASICS[(i + 1) % BASICS.length].title}".`; } return 'Nearly there! Try this superpower again, or come back tomorrow.'; } }); };
+}
+
+/* ---------- Today: yesterday's report + today's missions ---------- */
+function sessionsOn(day) { return S.sessions.filter(s => s.day === day); }
+function lowestUnit(list) {
+  const scored = list.map(u => { const st = unitStats(u.id), vals = [st.easy, st.medium, st.hard].filter(x => x != null); return { u, score: vals.length ? Math.min(...vals) : -1 }; });
+  scored.sort((a, b) => a.score - b.score); return scored;
+}
+function todaysTasks() {
+  const day = todayKey(); S.daily = S.daily || {};
+  if (S.daily[day]) return S.daily[day];
+  const rnd = seeded(day), dow = new Date().getDay();
+  const mathsClass = D.maths.filter(u => u.status === 'class');
+  const mPick = lowestUnit(mathsClass).slice(0, 3); const mu = mPick[Math.floor(rnd() * mPick.length)].u;
+  const otherSubj = dow % 2 ? 'english' : 'science';
+  const oList = SUBJ[otherSubj].units.filter(u => u.status === 'class'); const oPick = lowestUnit(oList.length ? oList : SUBJ[otherSubj].units).slice(0, 3); const ou = oPick[Math.floor(rnd() * oPick.length)].u;
+  const games = ['pattern', 'simon', 'missing', 'story', 'robot']; const game = games[Math.floor(rnd() * games.length)];
+  const { i, L } = basicsLesson();
+  const tasks = [
+    { id: 'basics', icon: L.icon, title: `Maths superpower: ${L.title}`, sub: `Lesson ${i + 1} of ${BASICS.length}`, go: '#basics' },
+    { id: 'maths', icon: '🔢', title: `Practise: ${mu.title}`, sub: `Number Jungle · ${LV[suggestLevel(mu.id)].split(' (')[0]}`, unit: mu.id, subj: 'maths', go: `#maths-unit-${mu.id}` },
+    { id: 'memory', icon: '🧠', title: `Brain game: ${GAMES[game].name}`, sub: GAMES[game].skill, game, go: '#games' },
+    { id: 'other', icon: otherSubj === 'english' ? '📖' : '🔬', title: `${otherSubj === 'english' ? 'Words' : 'Science'}: ${ou.title}`, sub: SUBJ[otherSubj].name, unit: ou.id, subj: otherSubj, go: `#${otherSubj}-unit-${ou.id}` },
+    { id: 'wonder', icon: '🦉', title: 'Answer a "Get ready for class" question', sub: 'Wonder Tree with Professor Hoot', go: '#wonder' }
+  ];
+  S.daily[day] = tasks; saveLocal(); return tasks;
+}
+function taskDone(t, day = todayKey()) {
+  const ss = sessionsOn(day);
+  if (t.id === 'basics') return ss.some(s => s.unit === 'basics');
+  if (t.id === 'maths' || t.id === 'other') return ss.some(s => s.kind === 'quiz' && s.unit === t.unit);
+  if (t.id === 'memory') return ss.some(s => s.kind === 'memory');
+  if (t.id === 'wonder') return ss.some(s => s.kind === 'thinking' || s.kind === 'wonder');
+  return false;
+}
+function trophyFor(n) { return n >= 5 ? { name: 'Gold trophy', e: '🏆', col: '#d9a400' } : n >= 3 ? { name: 'Silver medal', e: '🥈', col: '#8a9aa6' } : n >= 1 ? { name: 'Bronze medal', e: '🥉', col: '#b06a2b' } : null; }
+function lastActiveDay() { const today = todayKey(); const days = [...new Set(S.sessions.map(s => s.day))].filter(d => d && d < today).sort(); return days[days.length - 1]; }
+function dayReport(day) {
+  const ss = sessionsOn(day), quiz = ss.filter(s => s.kind === 'quiz');
+  const tasks = (S.daily || {})[day] || [];
+  const done = tasks.filter(t => taskDone(t, day)).length;
+  let best = null; quiz.forEach(s => { const pct = s.correct / s.total; if (!best || pct > best.pct) best = { pct, s }; });
+  const unitName = id => id === 'basics' ? 'Maths superpowers' : (findUnit(id) || { unit: { title: id } }).unit.title;
+  const mem = ss.filter(s => s.kind === 'memory'); const memBestDay = mem.length ? mem.reduce((a, b) => b.score > a.score ? b : a) : null;
+  const stars = quiz.reduce((a, s) => a + s.correct, 0) + mem.reduce((a, s) => a + Math.min(s.score, 5), 0);
+  const praise = [];
+  if (best) praise.push(`You got ${best.s.correct} out of ${best.s.total} in ${unitName(best.s.unit)}${best.pct >= 0.8 ? ' – superstar!' : ' – great effort!'}`);
+  if (memBestDay) praise.push(`Your brain game score was ${memBestDay.score} in ${GAMES[memBestDay.game] ? GAMES[memBestDay.game].name : 'the Memory Gym'}.`);
+  const qs = ss.filter(s => s.kind === 'wonder' || s.kind === 'thinking').length; if (qs) praise.push(`You asked or answered ${qs} brave question${qs > 1 ? 's' : ''}.`);
+  if (ss.some(s => s.paper)) praise.push('You used your notebook and pencil for maths. Well done!');
+  const kinds = new Set(ss.map(x => x.kind === 'thinking' ? 'wonder' : x.kind)).size;
+  const score = tasks.length ? done : Math.min(5, kinds + (quiz.length > 1 ? 1 : 0) + (ss.some(x => x.paper) ? 1 : 0));
+  return { day, done, total: tasks.length, hasTasks: !!tasks.length, trophy: trophyFor(score), stars, praise, rounds: quiz.length, acts: ss.length };
+}
+function niceDay(day) { const y = dayKey(new Date(Date.now() - 864e5)); if (day === y) return 'Yesterday'; const d = new Date(day + 'T12:00:00'); return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); }
+function viewToday() {
+  setTab('today');
+  const tasks = todaysTasks(), doneN = tasks.filter(t => taskDone(t)).length;
+  const last = lastActiveDay(), rep = last ? dayReport(last) : null;
+  const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  const name = kidName();
+  const shelf = Object.entries(S.trophies || {}).sort().slice(-7);
+  main.innerHTML = `
+  <section class="hello">
+    <div class="hello-owl">${owl(96)}</div>
+    <div class="bubble"><b>${hello}${name ? ', ' + esc(name) : ''}!</b> ${doneN === tasks.length ? 'You finished all of today\'s missions. You are a superstar!' : doneN ? `Brilliant! ${doneN} of ${tasks.length} missions done. Keep going!` : 'Ready for today\'s adventure? Tap the first mission to start!'}</div>
+  </section>
+  ${name ? '' : `<div class="card" style="margin:12px 0"><label for="nm"><b>What's your name, explorer?</b></label><div class="row" style="margin-top:8px"><input type="text" id="nm" maxlength="20" style="max-width:260px" placeholder="Your first name"><button class="btn" id="nmSave">Save</button></div></div>`}
+  ${rep ? `<section class="card report" id="reportCard">
+    <div class="row" style="justify-content:space-between;align-items:flex-start"><div><span class="chip">${esc(niceDay(rep.day))}'s report</span><h2 style="margin-top:6px">${rep.trophy ? `You won a ${rep.trophy.name}!` : 'Well done for trying!'}</h2></div><div class="trophy-big" aria-hidden="true">${rep.trophy ? rep.trophy.e : '⭐'}</div></div>
+    <ul class="praise">${rep.praise.map(p => `<li>${esc(p)}</li>`).join('') || '<li>Every little bit of practice makes your brain stronger!</li>'}</ul>
+    <p class="small muted" style="margin:6px 0 0">${rep.hasTasks ? `${rep.done} of ${rep.total} missions` : `${rep.acts} activities`} · ★ ${rep.stars} stars earned</p>
+    <button class="btn ghost" id="hearReport" style="margin-top:8px">🔊 Hear my report</button></section>` : ''}
+  <section class="card" id="todayTasks" style="margin-top:14px">
+    <div class="row" style="justify-content:space-between"><h2>Today's missions</h2><span class="chip">${doneN} / ${tasks.length} done</span></div>
+    <div class="progress" aria-label="${doneN} of ${tasks.length} missions done"><i style="width:${Math.round(doneN / tasks.length * 100)}%"></i></div>
+    <div class="tasks">${tasks.map((t, k) => { const d = taskDone(t); return `<button class="task ${d ? 'done' : ''}" data-k="${k}"><span class="t-ico" aria-hidden="true">${d ? '✅' : t.icon}</span><span class="t-txt"><b>${esc(t.title)}</b><span class="small muted">${esc(t.sub)}</span></span><span class="t-go">${d ? 'Done!' : 'Go →'}</span></button>`; }).join('')}</div>
+  </section>
+  <section class="card" style="margin-top:14px"><h3>My trophy shelf</h3>${shelf.length ? `<div class="shelf">${shelf.map(([d, tr]) => `<div class="cup"><span>${tr.e}</span><small>${new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}</small></div>`).join('')}</div>` : '<p class="muted">Finish all of today\'s missions to win your first gold trophy!</p>'}</section>`;
+  if ($('#nmSave')) $('#nmSave').onclick = () => { const v = $('#nm').value.trim().slice(0, 20); if (v) { S.name = v; saveLocal(); render(); } };
+  if ($('#hearReport')) $('#hearReport').onclick = () => say(`${niceDay(rep.day)}'s report! ${rep.trophy ? 'You won a ' + rep.trophy.name + '!' : ''} ${rep.praise.join(' ')} Today we will do: ${tasks.filter(t => !taskDone(t)).slice(0, 2).map(t => t.title).join(', and ')}.`);
+  main.querySelectorAll('.task').forEach(b => b.onclick = () => { const t = tasks[+b.dataset.k]; if (t.unit) pendingStart = { unit: t.unit }; if (t.game) pendingGame = t.game; location.hash = t.go.slice(1); });
+  if (!S.tourDone) setTimeout(startTour, 500);
+}
+function afterActivity() {
+  const day = todayKey(), tasks = (S.daily || {})[day]; if (!tasks) return;
+  const n = tasks.filter(t => taskDone(t)).length;
+  S.trophies = S.trophies || {};
+  if (n === tasks.length && !(S.trophies[day] && S.trophies[day].e === '🏆')) { S.trophies[day] = { e: '🏆', n }; saveState(); setTimeout(() => celebrate('All missions done!', 'You won today\'s GOLD TROPHY! Come back tomorrow for new missions.'), 900); }
+  else if (n >= 3 && !S.trophies[day]) { S.trophies[day] = { e: '🥈', n }; saveState(); }
+  else if (n >= 1 && !S.trophies[day]) { S.trophies[day] = { e: '🥉', n }; saveState(); }
+  else if (S.trophies[day] && n >= 3 && S.trophies[day].e === '🥉') { S.trophies[day] = { e: '🥈', n }; saveState(); }
+}
+function celebrate(title, msg) {
+  const o = document.createElement('div'); o.className = 'modal';
+  o.innerHTML = `<div class="modal-card" role="dialog" aria-label="${esc(title)}"><div style="font-size:96px;line-height:1">🏆</div><h2>${esc(title)}</h2><p style="font-size:19px">${esc(msg)}</p><button class="btn coral" style="font-size:20px">Yay!</button></div>`;
+  document.body.appendChild(o); sfx.fanfare(); confetti(); say(`${title} ${msg}`);
+  o.querySelector('button').onclick = () => { o.remove(); if (location.hash === '#today' || !location.hash) render(); };
+}
+
+/* ---------- Learn and Games hubs ---------- */
+function viewLearn() {
+  setTab('learn');
+  const isl = [['maths', '🌴', 'Number Jungle', 'Numbers, calculating, shapes, measuring'], ['english', '📖', 'Word Workshop', 'Phonics, spelling, grammar, reading, writing'], ['science', '🔬', 'Science Lab', 'Materials, forces, animals, light, rocks'], ['humanities', '🦣', 'Time Cave', 'Memories, archaeology, the Stone Age'], ['ict', '🤖', 'Code Castle', 'Algorithms, loops, computers, staying safe']];
+  const { i, L } = basicsLesson();
+  main.innerHTML = `<h1>Learn</h1><p class="muted" style="font-size:18px">Pick an island to explore, or keep building your maths superpowers.</p>
+  <a class="card power-cta" href="#basics"><span class="big-ico" aria-hidden="true">🦸</span><span><b style="font:800 22px 'Baloo 2'">Maths superpowers</b><br><span class="muted">Next: ${esc(L.title)} (${i + 1} of ${BASICS.length})</span></span><span class="t-go">Go →</span></a>
+  <div class="islands">${isl.map(x => `<a class="island" href="#${x[0]}"><span class="i-ico" aria-hidden="true">${x[1]}</span><b>${x[2]}</b><span class="small muted">${x[3]}</span></a>`).join('')}</div>
+  <div style="margin-top:16px">${superpowersCard()}</div>`;
+}
+
+/* ---------- Guided tour ---------- */
+const TOUR = [
+  { sel: null, text: 'Hoo-hoo! I am Professor Hoot, your learning buddy. Let me show you around!' },
+  { sel: '#todayTasks', text: 'These are today\'s missions. Do them one by one, from the top. When all are done, you win a gold trophy!' },
+  { sel: '#starPill', text: 'Every right answer gives you a star. Brave tries and good questions give you hearts!' },
+  { sel: '#nav [data-v="learn"]', text: 'Learn has all your islands: maths, words, science, history and coding.' },
+  { sel: '#nav [data-v="games"]', text: 'Games are brain workouts that make your memory super strong.' },
+  { sel: '#nav [data-v="wonder"]', text: 'Ask Hoot is where you ask me anything. Type or say your question!' },
+  { sel: '#nav [data-v="grownups"]', text: 'This one is for grown-ups. They can see how brilliantly you are doing.' },
+  { sel: null, text: 'Remember: use your notebook and pencil for maths, and mistakes help your brain grow. Let\'s go!' }
+];
+function startTour() {
+  if (document.querySelector('.tour')) return;
+  let k = 0; const o = document.createElement('div'); o.className = 'tour'; document.body.appendChild(o);
+  const show = () => {
+    const st = TOUR[k], el = st.sel ? document.querySelector(st.sel) : null;
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => {
+      const r = el ? el.getBoundingClientRect() : null;
+      o.innerHTML = `${r ? `<div class="spot" style="left:${r.left - 8}px;top:${r.top - 8}px;width:${r.width + 16}px;height:${r.height + 16}px"></div>` : '<div class="dim"></div>'}
+        <div class="tour-card" style="${r ? (r.top > innerHeight / 2 ? `bottom:${innerHeight - r.top + 20}px` : `top:${r.bottom + 20}px`) : 'top:30%'}">
+          <div class="owl">${owl(56)}<p style="margin:0;font-size:19px;font-weight:700">${esc(st.text)}</p></div>
+          <div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn ghost" id="tSkip">Skip</button><span class="small muted">${k + 1} / ${TOUR.length}</span><button class="btn coral" id="tNext">${k === TOUR.length - 1 ? 'Start!' : 'Next →'}</button></div></div>`;
+      say(st.text, { owl: k === 0 });
+      const end = () => { o.remove(); hush(); S.tourDone = true; saveLocal(); };
+      o.querySelector('#tSkip').onclick = end;
+      o.querySelector('#tNext').onclick = () => { k++; if (k >= TOUR.length) end(); else show(); };
+    }, el ? 350 : 0);
+  };
+  show();
+}
+
+/* ---------- report text for grown-ups to send to Claude ---------- */
+function reportText() {
+  const days = [...new Set(S.sessions.map(s => s.day))].sort().slice(-7);
+  const lines = days.map(d => { const r = dayReport(d), ss = sessionsOn(d); const q = ss.filter(s => s.kind === 'quiz').map(s => `${s.unit === 'basics' ? 'superpowers' : s.unit}/${s.level} ${s.correct}/${s.total}`).join(', '); const m = ss.filter(s => s.kind === 'memory').map(s => `${s.game} ${s.score}`).join(', '); const w = ss.filter(s => s.kind === 'wonder' || s.kind === 'thinking').map(s => s.text).join(' | '); return `${d}: missions ${r.done}/${r.total}; quizzes: ${q || 'none'}; brain games: ${m || 'none'}; questions/answers: ${w || 'none'}`; });
+  return `Brave Explorer report (last ${days.length} active days). Maths superpowers lesson reached: ${(S.pathStep || 0) + 1}.\n` + lines.join('\n') + '\nPlease analyse how he is doing and suggest what to focus on next.';
+}
+
 /* =================== init =================== */
-$('#soundBtn').onclick = () => { S.sound = !S.sound; $('#soundBtn').textContent = S.sound ? 'Sound on' : 'Sound off'; $('#soundBtn').setAttribute('aria-pressed', S.sound); saveLocal(); };
+$('#soundBtn').onclick = () => { S.sound = !S.sound; $('#soundBtn').textContent = S.sound ? 'Sound on' : 'Sound off';
+$('#helpBtn').onclick = () => { if (location.hash !== '#today' && location.hash !== '') { S.tourDone = false; saveLocal(); location.hash = 'today'; } else startTour(); }; $('#soundBtn').setAttribute('aria-pressed', S.sound); saveLocal(); };
 $('#soundBtn').textContent = S.sound ? 'Sound on' : 'Sound off';
+$('#helpBtn').onclick = () => { if (location.hash !== '#today' && location.hash !== '') { S.tourDone = false; saveLocal(); location.hash = 'today'; } else startTour(); };
 refreshPills();
 render();
 connectDB();

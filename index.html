@@ -64,18 +64,8 @@ main{max-width:1100px;margin:0 auto;padding:clamp(16px,3vw,32px) max(3vw,14px) 8
   <span class="pill" id="starPill" title="Stars">★ 0</span>
   <span class="pill" id="bravePill" title="Brave points">♥ 0</span>
   <button class="pill" id="soundBtn" aria-pressed="true" title="Sound on or off">Sound on</button>
+  <button class="pill" id="helpBtn" title="Show me around" aria-label="Show me around">?</button>
 </header>
-<nav class="tabs" id="tabs" aria-label="Places">
-  <a href="#home" data-v="home">Home</a>
-  <a href="#maths" data-v="maths">Number Jungle</a>
-  <a href="#english" data-v="english">Word Workshop</a>
-  <a href="#humanities" data-v="humanities">Time Cave</a>
-  <a href="#science" data-v="science">Science Lab</a>
-  <a href="#ict" data-v="ict">Code Castle</a>
-  <a href="#memory" data-v="memory">Memory Gym</a>
-  <a href="#wonder" data-v="wonder">Wonder Tree</a>
-  <a href="#grownups" data-v="grownups">Grown-ups</a>
-</nav>
 <style>
 /* Home map */
 .hero{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:center}
@@ -120,6 +110,13 @@ main{max-width:1100px;margin:0 auto;padding:clamp(16px,3vw,32px) max(3vw,14px) 8
 .lvl .big{font-size:28px}
 .confetti{position:fixed;inset:0;pointer-events:none;z-index:20}
 </style>
+<nav class="bottom" id="nav" aria-label="Main">
+  <a href="#today" data-v="today"><span aria-hidden="true">🏠</span>Today</a>
+  <a href="#learn" data-v="learn"><span aria-hidden="true">🗺️</span>Learn</a>
+  <a href="#games" data-v="games"><span aria-hidden="true">🧠</span>Games</a>
+  <a href="#wonder" data-v="wonder"><span aria-hidden="true">🦉</span>Ask Hoot</a>
+  <a href="#grownups" data-v="grownups"><span aria-hidden="true">🔒</span>Grown-ups</a>
+</nav>
 <main id="main" aria-live="polite"><p>Loading your adventure…</p></main>
 <style>
 /* Memory gym */
@@ -146,6 +143,64 @@ td.num,th.num{text-align:right;white-space:nowrap}
 .fig{position:relative;min-height:240px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .scroll{overflow-x:auto}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<style>
+/* bottom navigation, big and simple */
+nav.bottom{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:3px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav.bottom a{display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;color:var(--soft);font-weight:800;font-size:13px;padding:6px 2px;border-radius:14px;min-height:56px;justify-content:center}
+nav.bottom a span{font-size:26px;line-height:1}
+nav.bottom a.on{background:var(--sun);color:#173a40}
+main{padding-bottom:110px!important}
+/* today */
+.hello{display:flex;gap:14px;align-items:center}
+.hello-owl{flex:none;animation:bob 3s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px)}}
+.bubble{position:relative;background:var(--card);border-radius:22px;padding:16px 18px;font-size:19px;box-shadow:0 3px 0 var(--line)}
+.bubble::before{content:"";position:absolute;left:-12px;top:30px;border:12px solid transparent;border-right-color:var(--card);border-left:0}
+.report{margin-top:14px;background:linear-gradient(135deg,var(--card),var(--sea2))}
+.trophy-big{font-size:72px;line-height:1;animation:pop 1.2s ease-out}
+@keyframes pop{0%{transform:scale(.3) rotate(-20deg)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+.praise{margin:8px 0 0;padding-left:22px;font-size:18px}.praise li{margin:4px 0}
+.progress{height:14px;border-radius:9px;background:var(--sea2);overflow:hidden;margin:10px 0 4px}.progress i{display:block;height:100%;background:var(--leaf);transition:width .6s}
+.tasks{display:grid;gap:10px;margin-top:10px}
+.task{display:flex;align-items:center;gap:14px;text-align:left;width:100%;background:var(--bg);border:3px solid var(--line);border-radius:20px;padding:12px 14px;min-height:72px}
+.task:hover{border-color:var(--sea)}
+.task .t-ico{font-size:34px;flex:none;width:48px;text-align:center}
+.task .t-txt{display:flex;flex-direction:column;flex:1;font-size:18px}
+.task .t-go,.power-cta .t-go{font-weight:800;color:#fff;background:var(--coral);border-radius:12px;padding:8px 12px;white-space:nowrap}
+.task.done{border-color:var(--leaf);opacity:.75}.task.done .t-go{background:var(--leaf)}
+.shelf{display:flex;gap:10px;flex-wrap:wrap}.cup{display:flex;flex-direction:column;align-items:center;background:var(--sea2);border-radius:14px;padding:8px 10px;min-width:62px}.cup span{font-size:34px}
+/* learn hub */
+.power-cta{display:flex;align-items:center;gap:14px;text-decoration:none;color:var(--ink);margin:12px 0;border:3px solid var(--sun)}
+.big-ico{font-size:52px;line-height:1;flex:none}
+.islands{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr))}
+.island{display:flex;flex-direction:column;gap:4px;text-decoration:none;color:var(--ink);background:var(--card);border-radius:22px;padding:16px;box-shadow:0 3px 0 var(--line);font-size:19px;min-height:150px}
+.island .i-ico{font-size:44px}
+/* superpowers + lessons */
+.lesson-hero{display:flex;gap:14px;align-items:center;margin-top:8px}
+.example{background:var(--sea2);border-radius:18px;padding:14px;margin-top:6px;text-align:center}
+.emvis{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;font-size:30px;margin:6px 0}
+.em{display:inline-block;font-size:30px;line-height:1.1}.em.gone{opacity:.25;position:relative}.em.gone::after{content:"✖";position:absolute;inset:0;display:grid;place-items:center;color:var(--coral);font-size:.9em;opacity:1}.em.gone{opacity:.45}
+.grp{display:inline-flex;flex-wrap:wrap;gap:2px;max-width:150px;justify-content:center;border:3px dashed var(--sea);border-radius:16px;padding:4px 6px}
+.op{font:800 34px 'Baloo 2';color:var(--coral);margin:0 4px}
+.half-line{display:inline-block;width:4px;height:44px;background:var(--coral);border-radius:2px;margin:0 6px}
+.rows{display:grid;gap:6px;justify-content:center}.rows div{text-align:left;font-size:30px}
+.jumps{font:800 30px 'Baloo 2'}.jumps span{color:var(--coral);margin-left:8px}
+.clue{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.clue span{border-radius:12px;padding:6px 12px;font-weight:800;color:#173a40}
+.plate{font-size:34px}
+.sps{display:grid;gap:10px;margin-top:10px}
+.sp{border:3px solid;border-radius:18px;overflow:hidden;background:var(--card)}
+.sp-h{color:#fff;padding:6px 12px;display:flex;gap:10px;align-items:center;font-size:18px}.sp-sym{font:800 26px 'Baloo 2';background:rgba(255,255,255,.25);border-radius:10px;padding:0 10px}
+.sp-b{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px;padding:10px 12px;align-items:center}
+.sp-pic{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:22px}.sp-pic .em{font-size:22px}.sp-pic .grp{padding:2px 4px;max-width:90px}
+@media(max-width:560px){.sp-b{grid-template-columns:1fr}}
+/* modal + tour */
+.modal{position:fixed;inset:0;z-index:30;background:rgba(10,30,34,.55);display:grid;place-items:center;padding:20px}
+.modal-card{background:var(--card);border-radius:26px;padding:26px;max-width:460px;text-align:center;animation:pop .6s ease-out}
+.tour{position:fixed;inset:0;z-index:40}
+.tour .dim{position:fixed;inset:0;background:rgba(10,30,34,.6)}
+.tour .spot{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(10,30,34,.6);outline:4px solid var(--sun);transition:all .3s;pointer-events:none}
+.tour-card{position:fixed;left:50%;transform:translateX(-50%);width:min(92vw,520px);background:var(--card);border-radius:22px;padding:16px 18px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="data.js"></script>
